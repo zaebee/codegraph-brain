@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -238,6 +239,13 @@ def test_a_fence_with_another_language_is_ignored() -> None:
 def test_normalize_symbol_strips_js_extensions() -> None:
     assert normalize_symbol("web/app.jsx::render") == "web.app.render"
     assert normalize_symbol("web/util.js::f") == "web.util.f"
+
+
+def test_a_pathological_open_paren_is_normalised_in_linear_time() -> None:
+    """`\\(.*\\)$` backtracked quadratically on `(` with no `)` (#654)."""
+    started = time.perf_counter()
+    assert normalize_symbol("(" * 50_000) == "(" * 50_000
+    assert time.perf_counter() - started < 0.5
 
 
 def test_the_fence_language_is_case_insensitive() -> None:

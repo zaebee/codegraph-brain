@@ -5,6 +5,7 @@ ingest`'s info lines landed among its own output, and the MCP server relied on
 the SDK diverting fd 1 during a stdio session to keep JSON-RPC clean.
 """
 
+import ast
 import io
 import json
 import subprocess
@@ -133,18 +134,89 @@ def test_a_logger_made_before_the_swap_follows_it_too(monkeypatch: pytest.Monkey
         structlog.reset_defaults()
 
 
+def _imports_cgis(tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(
+            alias.name == "cgis" or alias.name.startswith("cgis.") for alias in node.names
+        ):
+            return True
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and (node.module == "cgis" or node.module.startswith("cgis."))
+        ):
+            return True
+    return False
+
+
+def _is_main_guard(node: ast.AST) -> bool:
+    if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+        return False
+    if len(node.test.ops) != 1 or not isinstance(node.test.ops[0], ast.Eq):
+        return False
+    sides = [node.test.left, *node.test.comparators]
+    return any(isinstance(side, ast.Name) and side.id == "__name__" for side in sides) and any(
+        isinstance(side, ast.Constant) and side.value == "__main__" for side in sides
+    )
+
+
+def _configures_logging_first(body: list[ast.stmt]) -> bool:
+    if not body or not isinstance(first := body[0], ast.Expr):
+        return False
+    call = first.value
+    if not isinstance(call, ast.Call):
+        return False
+    func = call.func
+    return (
+        isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Name)
+        and func.value.id == "cgis"
+        and func.attr == "log_to_stderr"
+        and not call.args
+        and not call.keywords
+    )
+
+
+def _scripts_missing_entry_point_logging(scripts: Path) -> list[str]:
+    missing: list[str] = []
+    for path in sorted(scripts.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        if not _imports_cgis(tree):
+            continue
+        guards = [node for node in ast.walk(tree) if _is_main_guard(node)]
+        if guards and not all(_configures_logging_first(guard.body) for guard in guards):
+            missing.append(path.name)
+    return missing
+
+
+def test_a_comment_or_late_call_does_not_satisfy_the_entry_point_check(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "comment.py").write_text(
+        'import cgis\nif __name__ == "__main__":\n    # cgis.log_to_stderr()\n    main()\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "late.py").write_text(
+        'import cgis\nif __name__ == "__main__":\n    main()\n    cgis.log_to_stderr()\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "ok.py").write_text(
+        'import cgis\nif __name__ == "__main__":\n    cgis.log_to_stderr()\n    main()\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "no_cgis.py").write_text(
+        'if __name__ == "__main__":\n    main()\n', encoding="utf-8"
+    )
+    assert _scripts_missing_entry_point_logging(tmp_path) == ["comment.py", "late.py"]
+
+
 def test_every_script_entry_point_logs_to_stderr() -> None:
-    """#622 review: the same bug in a third script (guardian_review prints its review to
+    """#622/#623 review: the same bug in a third script (guardian_review prints its review to
     stdout, where guardian logs landed). Made structural: a script that runs as a program
-    and imports cgis configures logging first."""
+    and imports cgis configures logging as the first statement of its `__main__` guard,
+    so a comment or a late call cannot satisfy it."""
     scripts = Path(__file__).resolve().parent.parent.parent / "scripts"
-    missing = [
-        path.name
-        for path in sorted(scripts.glob("*.py"))
-        if '__name__ == "__main__"' in (text := path.read_text(encoding="utf-8"))
-        and ("from cgis" in text or "import cgis" in text)
-        and "log_to_stderr()" not in text
-    ]
+    missing = _scripts_missing_entry_point_logging(scripts)
     assert not missing, f"scripts that print while cgis logs to stdout: {missing}"
 
 

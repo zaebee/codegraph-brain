@@ -37,13 +37,16 @@ class _HealthResult:
 def _compute_health(db_path: str) -> _HealthResult:
     """Read an existing DB and return health metrics."""
     with SQLiteStore(db_path) as store:
-        nodes = store.get_all_nodes()
-        edges = store.get_all_edges()
+        node_count = store.get_node_count()
+        stats = store.get_edge_stats()
 
-    node_count = len(nodes)
-    edge_count = len(edges)
-    unresolved = sum(1 for e in edges if e.target.startswith("raw_call:"))
-    resolved = edge_count - unresolved
+    # Resolved means the edge reached an INTERNAL node. Targets at a virtual
+    # boundary node (STDLIB, EXTERNAL, UNKNOWN) or a dangling/raw_call target
+    # stay unresolved here; `get_edge_stats` splits those buckets and excludes
+    # derived/key edges, so its total is the denominator (#681).
+    edge_count = stats.total
+    resolved = stats.resolved
+    unresolved = edge_count - resolved
     resolved_ratio = resolved / edge_count if edge_count else 1.0
 
     if node_count > 0 and resolved_ratio >= 0.85:

@@ -5,6 +5,7 @@ import pytest
 from cgis.core.models import Edge, EdgeType, Node, NodeType
 from cgis.languages.typescript.extractor import TypeScriptExtractor
 from cgis.languages.typescript.naming import file_path_to_module_fqn
+from cgis.resolver.engine import ResolverEngine
 
 # ---------------------------------------------------------------------------
 # file_path_to_module_fqn
@@ -122,6 +123,52 @@ def test_arrow_function_emits_calls_edge(extractor: TypeScriptExtractor) -> None
 
     calls = _edges_by_type(edges, EdgeType.CALLS)
     assert any(e.source == "src.math.calculate" and e.target == "raw_call:process" for e in calls)
+
+
+def test_extract_function_expression(extractor: TypeScriptExtractor) -> None:
+    """Function expression const is extracted as FUNCTION node."""
+    code = "const symmetricDecrypt = function (text: string, key: string) { return text; };"
+    nodes, _ = extractor.parse(code, "src/crypto.ts")
+
+    funcs = _nodes_by_type(nodes, NodeType.FUNCTION)
+    assert any(n.id == "src.crypto.symmetricDecrypt" for n in funcs)
+
+
+def test_function_expression_emits_calls_edge(extractor: TypeScriptExtractor) -> None:
+    """Function expression body call emits a CALLS edge with raw_call: prefix."""
+    code = "const calculate = function () { process(); };"
+    _, edges = extractor.parse(code, "src/math.ts")
+
+    calls = _edges_by_type(edges, EdgeType.CALLS)
+    assert any(e.source == "src.math.calculate" and e.target == "raw_call:process" for e in calls)
+
+
+def test_extract_generator_function_expression(extractor: TypeScriptExtractor) -> None:
+    """Generator function expression const is extracted as FUNCTION node."""
+    code = "const generate = function* (x: number) { yield x; };"
+    nodes, _ = extractor.parse(code, "src/gen.ts")
+
+    funcs = _nodes_by_type(nodes, NodeType.FUNCTION)
+    assert any(n.id == "src.gen.generate" for n in funcs)
+
+
+def test_function_expression_callers_resolve(extractor: TypeScriptExtractor) -> None:
+    """A call to a const function expression resolves to its FUNCTION node."""
+    code = """
+export const symmetricDecrypt = function (text: string, key: string) {
+  return text + key;
+};
+export function caller() { return symmetricDecrypt("a", "b"); }
+"""
+    nodes, edges = extractor.parse(code, "packages/lib/crypto.ts")
+    resolved, _ = ResolverEngine(nodes, edges).resolve()
+
+    calls = _edges_by_type(resolved, EdgeType.CALLS)
+    assert any(
+        e.source == "packages.lib.crypto.caller"
+        and e.target == "packages.lib.crypto.symmetricDecrypt"
+        for e in calls
+    )
 
 
 def test_this_call_normalised_to_self(extractor: TypeScriptExtractor) -> None:
