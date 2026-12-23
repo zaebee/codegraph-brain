@@ -342,19 +342,23 @@ def _python_mount_root(venv: Path) -> Path | None:
 def _trusted_uv_cache() -> Path | None:
     """The host uv cache to mount read-only, or None when it is unsafe.
 
-    ``~/.cache/uv`` is bind-mounted into the sandbox. A symlink there (for
-    example to the home directory) would make the cache mount a route to host
-    files the probe only checks at their original paths. Reject a symlinked
-    root and require the resolved directory to stay under ``~/.cache`` and not
-    be the home directory itself.
+    ``~/.cache/uv`` is bind-mounted into the sandbox. A symlink in either
+    ``~/.cache`` or ``~/.cache/uv`` (for example ``~/.cache -> $HOME``) would
+    make the cache mount a route to host files the probe only checks at their
+    original paths. Resolve the home directory itself, reject a symlink at
+    either component, and require the final resolved directory to stay under
+    the real ``~/.cache`` and not be the home directory.
     """
-    cache = Path.home() / ".cache" / "uv"
-    if cache.is_symlink() or not cache.is_dir():
-        return None
     home = Path.home().resolve()
+    if home == Path("/"):
+        return None
+    cache_parent = home / ".cache"
+    cache = cache_parent / "uv"
+    for component in (cache_parent, cache):
+        if component.is_symlink() or not component.is_dir():
+            return None
     resolved = cache.resolve()
-    cache_parent = (Path.home() / ".cache").resolve()
-    if resolved == home or not resolved.is_relative_to(cache_parent):
+    if resolved != cache or resolved == home or not resolved.is_relative_to(cache_parent):
         return None
     return cache
 

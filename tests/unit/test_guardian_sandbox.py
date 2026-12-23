@@ -686,3 +686,18 @@ def test_symlinked_uv_cache_is_not_mounted(
     (home / ".cache" / "uv").unlink()
     (home / ".cache" / "uv").mkdir()
     assert sandbox_module._trusted_uv_cache() == home / ".cache" / "uv"  # noqa: SLF001
+
+
+def test_symlinked_cache_parent_is_not_mounted(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ~/.cache symlink to $HOME must not mount ~/uv (or the home directory)."""
+    home = tmp_path / "home"
+    (home / "uv").mkdir(parents=True)
+    (home / "uv" / "secret").write_text("host-secret", encoding="utf-8")
+    (home / ".cache").symlink_to(home)
+    monkeypatch.setenv("HOME", str(home))
+
+    assert sandbox_module._trusted_uv_cache() is None  # noqa: SLF001
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        assert sandbox._cache is None  # noqa: SLF001
