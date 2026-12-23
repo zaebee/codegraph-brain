@@ -91,6 +91,9 @@ class ResolutionRules:
     #: package symbol it shadows (Go, #660 review). False: the import map and the
     #: global symbols are tried next.
     locals_shadow: bool = False
+    #: Whether a call through a class name (`Class.method`) resolves the class
+    #: through the same name chain and walks its bases for the method (Python, #703).
+    class_method_calls: bool = False
     #: CV-1 (docs/specs/core/ontology.yml): a library callable that may invoke some of its
     #: arguments, by resolved target, with the slots it invokes: an `int` is a 0-based
     #: position, a `str` a keyword name (Python, #632). A function value passed there
