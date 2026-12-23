@@ -144,6 +144,7 @@ sys.stdout.write("PROBE:" + json.dumps({
     "cpu_rlimit": lim(resource.RLIMIT_CPU),
     "as_rlimit": lim(resource.RLIMIT_AS),
     "fsize_rlimit": lim(resource.RLIMIT_FSIZE),
+    "nproc_rlimit": lim(resource.RLIMIT_NPROC),
     "python_version": sys.version.split()[0],
     "cap_inh": status.get("CapInh", "?"),
     "cap_prm": status.get("CapPrm", "?"),
@@ -165,6 +166,9 @@ class SandboxLimits(BaseModel, frozen=True):
     disk_mb: int = Field(default=1024, ge=1)
     max_output_chars: int = Field(default=DEFAULT_MAX_OUTPUT_CHARS, ge=256)
     max_workspace_bytes: int = Field(default=DEFAULT_MAX_WORKSPACE_BYTES, ge=1024)
+    #: Process-tree cap: RLIMIT_NPROC in the sandbox namespace plus a host-side
+    #: descendant-count check; also bounds the number of memory allocations.
+    max_processes: int = Field(default=64, ge=2)
 
 
 class IsolationProof(BaseModel, frozen=True):
@@ -329,24 +333,88 @@ def _stop_state(deadline: float, cancel: threading.Event | None) -> str | None:
     return None
 
 
+def _child_pids(pid: int) -> list[int]:
+    """Direct child PIDs of `pid`, read from procfs."""
+    try:
+        raw = Path(f"/proc/{pid}/task/{pid}/children").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [int(part) for part in raw.split() if part.isdigit()]
+
+
+def _descendant_pids(root_pid: int) -> list[int]:
+    """All descendants of `root_pid` (best-effort, bounded)."""
+    seen: set[int] = set()
+    stack = [root_pid]
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        stack.extend(_child_pids(pid))
+    return list(seen)
+
+
+def _tree_usage(root_pid: int) -> tuple[int, int]:
+    """(total RSS bytes, process count) of `root_pid` and its descendants."""
+    pids = _descendant_pids(root_pid)
+    total = 0
+    for pid in pids:
+        try:
+            status = Path(f"/proc/{pid}/status").read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for line in status.splitlines():
+            if line.startswith("VmRSS:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    total += int(parts[1]) * 1024
+                break
+    return total, len(pids)
+
+
+def _resource_violation(root_pid: int, limits: SandboxLimits) -> str | None:
+    """Return a concrete reason when the process tree exceeds memory/PID limits."""
+    rss, count = _tree_usage(root_pid)
+    if count > limits.max_processes:
+        return f"process limit exceeded ({count} > {limits.max_processes})"
+    memory = limits.memory_mb * 1024 * 1024
+    if rss > memory:
+        return (
+            f"aggregate memory limit exceeded ({rss // (1024 * 1024)} MiB > {limits.memory_mb} MiB)"
+        )
+    return None
+
+
 def _pump_streams(
+    proc: subprocess.Popen[bytes],
     selector: selectors.BaseSelector,
     buffers: dict[str, bytearray],
     deadline: float,
     cancel: threading.Event | None,
     limit: int,
-) -> tuple[bool, bool, bool]:
-    """Drain pipes with cap until EOF, timeout or cancel; return flags."""
+    limits: SandboxLimits,
+) -> tuple[bool, bool, bool, str | None]:
+    """Drain pipes and enforce time/cancel/process-tree limits until the child exits."""
     truncated = False
-    while selector.get_map():
+    while True:
         state = _stop_state(deadline, cancel)
         if state is not None:
-            return truncated, state == "timeout", state == "cancelled"
-        remaining = deadline - time.monotonic()
-        events = selector.select(timeout=min(0.05, remaining))
-        for key, _mask in events:
-            truncated = _drain_event(selector, buffers, limit, key) or truncated
-    return truncated, False, False
+            return truncated, state == "timeout", state == "cancelled", None
+        violation = _resource_violation(proc.pid, limits)
+        if violation is not None:
+            return truncated, False, False, violation
+        if selector.get_map():
+            remaining = max(0.0, deadline - time.monotonic())
+            events = selector.select(timeout=min(0.05, remaining))
+            for key, _mask in events:
+                truncated = _drain_event(selector, buffers, limit, key) or truncated
+        elif proc.poll() is not None:
+            return truncated, False, False, None
+        else:
+            time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+        if proc.poll() is not None and not selector.get_map():
+            return truncated, False, False, None
 
 
 def _collect_process(
@@ -356,8 +424,9 @@ def _collect_process(
     cancel: threading.Event | None,
     output_limit: int | None,
     limit: int,
+    limits: SandboxLimits,
 ) -> RawRun:
-    """Read capped stdout/stderr while enforcing the timeout and cancel event."""
+    """Read capped output and enforce timeout, cancellation and process-tree limits."""
     assert proc.stdout is not None
     assert proc.stderr is not None
     selector = selectors.DefaultSelector()
@@ -366,30 +435,31 @@ def _collect_process(
     buffers: dict[str, bytearray] = {"stdout": bytearray(), "stderr": bytearray()}
     deadline = started + timeout_s
     try:
-        truncated, timed_out, cancelled = _pump_streams(
+        truncated, timed_out, cancelled, violation = _pump_streams(
+            proc,
             selector,
             buffers,
             deadline,
             cancel,
             output_limit if output_limit is not None else limit,
+            limits,
         )
-        if not timed_out and not cancelled:
-            try:
-                proc.wait(timeout=max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                timed_out = True
     finally:
         selector.close()
-    if timed_out or cancelled:
+    if timed_out or cancelled or violation is not None:
         with contextlib.suppress(ProcessLookupError, OSError):
             os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            proc.wait(timeout=5)
+    elif proc.poll() is None:
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             proc.wait(timeout=5)
     for stream in (proc.stdout, proc.stderr):
         with contextlib.suppress(OSError):
             stream.close()
+    stopped = timed_out or cancelled or violation is not None
     return RawRun(
-        exit_code=None if timed_out or cancelled else proc.returncode,
+        exit_code=None if stopped else proc.returncode,
         stdout=buffers["stdout"].decode("utf-8", errors="replace"),
         stderr=buffers["stderr"].decode("utf-8", errors="replace"),
         duration_s=round(time.monotonic() - started, 4),
@@ -397,6 +467,7 @@ def _collect_process(
         timed_out=timed_out,
         cancelled=cancelled,
         started=True,
+        error=violation,
     )
 
 
@@ -442,6 +513,18 @@ def _filesystems_bounded(report: Mapping[str, object], limits: SandboxLimits) ->
             ("/work", work_limit),
         )
     )
+
+
+def _process_limit_active(report: Mapping[str, object], limits: SandboxLimits) -> bool:
+    """Check RLIMIT_NPROC was set within the configured process cap."""
+    raw = report.get("nproc_rlimit")
+    if not isinstance(raw, list) or len(raw) != 2:
+        return False
+    try:
+        soft = int(str(raw[0]))
+    except (TypeError, ValueError):
+        return False
+    return 0 < soft <= limits.max_processes
 
 
 class NamespaceSandbox:
@@ -556,6 +639,7 @@ class NamespaceSandbox:
             str(work_mb),
             str(scratch_mb),
             str(scratch_mb),
+            str(self.limits.max_processes),
             workdir,
             *argv,
         ]
@@ -678,6 +762,7 @@ class NamespaceSandbox:
             ),
             "no_new_privs": str(report.get("no_new_privs")) == "1",
             "filesystem_quotas_active": _filesystems_bounded(report, self.limits),
+            "process_limit_active": _process_limit_active(report, self.limits),
         }
         passed = tuple(name for name, ok in checks.items() if ok)
         failed = [name for name, ok in checks.items() if not ok]
@@ -754,6 +839,7 @@ class NamespaceSandbox:
             cancel,
             output_limit,
             self.limits.max_output_chars,
+            self.limits,
         )
 
     def run(
@@ -806,7 +892,7 @@ os.execvp(sys.argv[1], sys.argv[1:])
 _LAUNCHER = r"""#!/bin/sh
 set -eu
 root="$1"; work="$2"; venv="$3"; pyroot="$4"; cache="$5"
-work_mb="$6"; root_mb="$7"; home_mb="$8"; workdir="$9"; shift 9
+work_mb="$6"; root_mb="$7"; home_mb="$8"; procs="$9"; workdir="${10}"; shift 10
 mount --make-rprivate /
 mount -t tmpfs -o size="${root_mb}m" tmpfs "$root"
 mkdir -p "$root/usr" "$root/bin" "$root/lib" "$root/etc" "$root/proc" "$root/dev" \
@@ -850,7 +936,8 @@ if [ -n "$cache" ] && [ -d "$cache" ]; then
   mount --bind "$cache" "$root/cache/uv"
   mount -o remount,ro,bind "$root/cache/uv"
 fi
-exec /usr/sbin/chroot "$root" /usr/bin/setpriv \
+exec /usr/sbin/chroot "$root" /usr/bin/prlimit --nproc="${procs}" -- \
+  /usr/bin/setpriv \
   --no-new-privs --securebits=+noroot \
   --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
   /bin/sh -c '

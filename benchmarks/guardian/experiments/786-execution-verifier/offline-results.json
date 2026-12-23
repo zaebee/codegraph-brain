@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T04:03:15.344392+00:00",
+  "generated_at": "2026-12-23T04:17:27.978987+00:00",
   "fixtures": [
     {
       "pr": 122,
@@ -18,7 +18,7 @@
       "reason": null,
       "environment": {
         "backend": "linux-user-namespace-chroot",
-        "identity": "53aa8c5d4d6e726c",
+        "identity": "7c23fd8204ddf18d",
         "checks": [
           "fresh_pid_namespace",
           "uid_mapped_not_host_root",
@@ -32,7 +32,8 @@
           "disk_limit_active",
           "capabilities_dropped",
           "no_new_privs",
-          "filesystem_quotas_active"
+          "filesystem_quotas_active",
+          "process_limit_active"
         ]
       },
       "commands": [
@@ -40,7 +41,7 @@
           "kind": "typecheck",
           "outcome": "ran_failed",
           "exit_code": 1,
-          "duration_s": 0.7831,
+          "duration_s": 0.5733,
           "truncated": false,
           "command": ".venv/bin/python -m pyrefly check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py src/cgis/query/fingerprint.py tests/unit/test_cli.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_gen_ideal_graph.py tests/unit/test_patterns_yaml.py",
           "reason": null,
@@ -50,7 +51,7 @@
           "kind": "lint",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.1336,
+          "duration_s": 0.1595,
           "truncated": false,
           "command": ".venv/bin/python -m ruff check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py src/cgis/query/fingerprint.py tests/unit/test_cli.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_gen_ideal_graph.py tests/unit/test_patterns_yaml.py",
           "reason": null,
@@ -60,7 +61,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 1.8137,
+          "duration_s": 1.6205,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_cli.py",
           "reason": null,
@@ -70,7 +71,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.7116,
+          "duration_s": 0.7286,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_drift.py",
           "reason": null,
@@ -80,7 +81,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.6944,
+          "duration_s": 0.6271,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_fingerprint.py",
           "reason": null,
@@ -90,7 +91,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.6731,
+          "duration_s": 0.6697,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_gen_ideal_graph.py",
           "reason": null,
@@ -100,7 +101,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.5302,
+          "duration_s": 0.555,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_patterns_yaml.py",
           "reason": null,
@@ -116,7 +117,7 @@
       "reason": null,
       "environment": {
         "backend": "linux-user-namespace-chroot",
-        "identity": "53aa8c5d4d6e726c",
+        "identity": "7c23fd8204ddf18d",
         "checks": [
           "fresh_pid_namespace",
           "uid_mapped_not_host_root",
@@ -130,7 +131,8 @@
           "disk_limit_active",
           "capabilities_dropped",
           "no_new_privs",
-          "filesystem_quotas_active"
+          "filesystem_quotas_active",
+          "process_limit_active"
         ]
       },
       "commands": [
@@ -138,7 +140,7 @@
           "kind": "typecheck",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.5746,
+          "duration_s": 0.5932,
           "truncated": false,
           "command": ".venv/bin/python -m pyrefly check -- src/cgis/query/fingerprint.py tests/self_parsing/conftest.py tests/self_parsing/test_drift.py tests/unit/test_fingerprint.py",
           "reason": null,
@@ -148,7 +150,7 @@
           "kind": "lint",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.1099,
+          "duration_s": 0.1445,
           "truncated": false,
           "command": ".venv/bin/python -m ruff check -- src/cgis/query/fingerprint.py tests/self_parsing/conftest.py tests/self_parsing/test_drift.py tests/unit/test_fingerprint.py",
           "reason": null,
@@ -158,7 +160,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 1.3642,
+          "duration_s": 1.1034,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/self_parsing/test_drift.py",
           "reason": null,
@@ -168,7 +170,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.6045,
+          "duration_s": 0.661,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_fingerprint.py",
           "reason": null,
@@ -193,7 +195,7 @@
       "reason": null,
       "environment": {
         "backend": "linux-user-namespace-chroot",
-        "identity": "53aa8c5d4d6e726c",
+        "identity": "7c23fd8204ddf18d",
         "checks": [
           "fresh_pid_namespace",
           "uid_mapped_not_host_root",
@@ -207,7 +209,8 @@
           "disk_limit_active",
           "capabilities_dropped",
           "no_new_privs",
-          "filesystem_quotas_active"
+          "filesystem_quotas_active",
+          "process_limit_active"
         ]
       },
       "commands": [
@@ -215,7 +218,7 @@
           "kind": "typecheck",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.6602,
+          "duration_s": 0.6243,
           "truncated": false,
           "command": ".venv/bin/python -m pyrefly check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py tests/self_parsing/test_architecture.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_patterns_yaml.py",
           "reason": null,
@@ -225,7 +228,7 @@
           "kind": "lint",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.1372,
+          "duration_s": 0.1805,
           "truncated": false,
           "command": ".venv/bin/python -m ruff check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py tests/self_parsing/test_architecture.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_patterns_yaml.py",
           "reason": null,
@@ -235,7 +238,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 1.1182,
+          "duration_s": 1.2602,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/self_parsing/test_architecture.py",
           "reason": null,
@@ -245,7 +248,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 1.1365,
+          "duration_s": 1.2099,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/self_parsing/test_drift.py",
           "reason": null,
@@ -255,7 +258,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.8179,
+          "duration_s": 0.826,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_drift.py",
           "reason": null,
@@ -265,7 +268,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.5632,
+          "duration_s": 0.5672,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_patterns_yaml.py",
           "reason": null,
@@ -281,7 +284,7 @@
       "reason": null,
       "environment": {
         "backend": "linux-user-namespace-chroot",
-        "identity": "53aa8c5d4d6e726c",
+        "identity": "7c23fd8204ddf18d",
         "checks": [
           "fresh_pid_namespace",
           "uid_mapped_not_host_root",
@@ -295,7 +298,8 @@
           "disk_limit_active",
           "capabilities_dropped",
           "no_new_privs",
-          "filesystem_quotas_active"
+          "filesystem_quotas_active",
+          "process_limit_active"
         ]
       },
       "commands": [
@@ -303,7 +307,7 @@
           "kind": "typecheck",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.7756,
+          "duration_s": 0.8283,
           "truncated": false,
           "command": ".venv/bin/python -m pyrefly check -- src/cgis/cli.py src/cgis/core/models.py src/cgis/query/drift.py src/cgis/query/fingerprint.py src/cgis/query/quotient.py src/cgis/query/triads.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_patterns_yaml.py tests/unit/test_quotient.py tests/unit/test_triads.py",
           "reason": null,
@@ -313,7 +317,7 @@
           "kind": "lint",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.193,
+          "duration_s": 0.1278,
           "truncated": false,
           "command": ".venv/bin/python -m ruff check -- src/cgis/cli.py src/cgis/core/models.py src/cgis/query/drift.py src/cgis/query/fingerprint.py src/cgis/query/quotient.py src/cgis/query/triads.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_patterns_yaml.py tests/unit/test_quotient.py tests/unit/test_triads.py",
           "reason": null,
@@ -323,7 +327,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 1.3373,
+          "duration_s": 1.1965,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/self_parsing/test_drift.py",
           "reason": null,
@@ -333,7 +337,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.8251,
+          "duration_s": 0.9319,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_drift.py",
           "reason": null,
@@ -343,7 +347,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.7094,
+          "duration_s": 0.7124,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_fingerprint.py",
           "reason": null,
@@ -353,7 +357,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.7027,
+          "duration_s": 0.7071,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_patterns_yaml.py",
           "reason": null,
@@ -363,7 +367,7 @@
           "kind": "test",
           "outcome": "ran_clean",
           "exit_code": 0,
-          "duration_s": 0.6698,
+          "duration_s": 0.6488,
           "truncated": false,
           "command": ".venv/bin/python -m pytest -q tests/unit/test_quotient.py",
           "reason": null,

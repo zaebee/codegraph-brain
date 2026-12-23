@@ -234,6 +234,31 @@ class TestToolchainAndSelectionRefusals:
         assert factory.entered == 0
 
 
+class TestRunnerStartupFailures:
+    """A runner that never started must not back a finding as a failing test."""
+
+    def test_missing_pytest_module_is_could_not_run_not_test_evidence(self, tmp_path: Path) -> None:
+        """`python -m pytest` exiting 1 for a missing module is setup failure."""
+        repo = _repo(tmp_path, test_files=("tests/test_a.py",))
+        runs = [
+            RawRun(exit_code=0, stdout="Success: no issues", duration_s=0.01),
+            RawRun(exit_code=0, stdout="All checks passed!", duration_s=0.01),
+            RawRun(
+                exit_code=1,
+                stdout="",
+                stderr="/work/.venv/bin/python: No module named pytest",
+                duration_s=0.01,
+            ),
+        ]
+        evidence, _sandbox, _factory = _collect(repo, runs=runs)
+        assert evidence.status == "could_not_run"
+        assert evidence.results[-1].outcome == "could_not_run"
+        assert "failed to start" in (evidence.results[-1].reason or "")
+        annotated = annotate_findings([_FINDING], evidence)[0]
+        assert annotated.evidence_kind == "static"
+        assert annotated.confidence == _FINDING.confidence
+
+
 class TestTrustedToolchainRoot:
     """A reviewed checkout without its own venv can use trusted tooling."""
 
@@ -443,6 +468,16 @@ class TestOutcomesAndRecordedEvidence:
         evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=None, error=OSError("boom"))
         assert evidence.status == "could_not_run"
         assert "sandbox unavailable" in (evidence.reason or "")
+
+    def test_aggregate_resource_limit_is_could_not_run(self, tmp_path: Path) -> None:
+        """A tree memory/process kill is absence of evidence, not a verdict."""
+        raw = RawRun(exit_code=None, error="aggregate memory limit exceeded")
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=[raw, raw])
+        assert evidence.status == "could_not_run"
+        assert any(
+            "aggregate memory limit exceeded" in (record.reason or "")
+            for record in evidence.results
+        )
 
     def test_output_truncation_is_marked(self, tmp_path: Path) -> None:
         """Truncated output is marked, never silently presented as the whole verdict."""

@@ -43,7 +43,7 @@ What the boundary does enforce (`src/cgis/guardian/sandbox.py`):
 | credentials | environment built from scratch (`env -i`), never inherited; no GitHub token, provider key, DSH token or host home |
 | privileges | launcher chroots then drops all capabilities with `setpriv --no-new-privs --securebits=+noroot --bounding-set=-all --inh-caps=-all --ambient-caps=-all` before reviewed code runs; it cannot remount the read-only toolchain or regain caps |
 | network | new network namespace, no routes/interfaces; only a read-only package cache mount is available |
-| CPU / memory / disk | `RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE` applied before `unshare`; workspace is a size-bounded tmpfs (`disk_mb`, default 1024 MiB) copied from the disposable copy; `/` (including `/tmp`) and `/home` are bounded tmpfs mounts (`min(disk_mb, 64)` MiB each); workspace copy bounded by `max_workspace_bytes`; a refused copy removes its temp dir |
+| CPU / memory / disk / processes | `RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE` applied before `unshare`, and `RLIMIT_NPROC` applied inside the user namespace via `prlimit` before the command; workspace is a size-bounded tmpfs (`disk_mb`, default 1024 MiB) copied from the disposable copy; `/` (including `/tmp`) and `/home` are bounded tmpfs mounts (`min(disk_mb, 64)` MiB each); workspace copy bounded by `max_workspace_bytes`; a refused copy removes its temp dir. Because `RLIMIT_AS` is per-process, the host-side collector also monitors the whole descendant tree's RSS and process count and kills it on an aggregate memory (`memory_mb`) or process (`max_processes`) violation. |
 | wall clock | one shared timeout budget across all commands, cancellation kills the process group |
 | output | capped per stream (drained, not left to deadlock); truncation is marked |
 | probe integrity | probe files are created exclusively with `O_NOFOLLOW` after unlinking any PR-planted entry; a symlink in the checkout cannot redirect them to a host file |
@@ -102,7 +102,9 @@ The finder/recording loaders reset them, so only the sandboxed verifier can
 claim an execution-backed kind. `annotate_findings` uses priority
 `repro > test > typecheck/lint > static`:
 
-- Only a command with outcome `ran_failed` backs a finding.
+- Only a command with outcome `ran_failed` backs a finding. A test/
+  reproduction exit-1 with a runner startup failure signature (missing module,
+  bad invocation) is `could_not_run`, never test-backed evidence.
 - A failing targeted test or successful reproduction (non-zero reproduction
   exit) sets `evidence_kind` to `test`/`repro`, records the exact command in
   `repro_command`, links `evidence_ref` to the command record's deterministic

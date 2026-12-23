@@ -90,6 +90,7 @@ class TestIsolationProof:
         assert "capabilities_dropped" in proof.checks
         assert "no_new_privs" in proof.checks
         assert "filesystem_quotas_active" in proof.checks
+        assert "process_limit_active" in proof.checks
 
     def test_run_is_disposable_and_scrubbed(self, project: Path, tmp_path: Path) -> None:
         """No host home, no host sibling, no inherited secrets, no host writes."""
@@ -145,6 +146,68 @@ class TestIsolationProof:
         assert "GITHUB_TOKEN" not in raw.stdout
         assert "ANTHROPIC_API_KEY" not in raw.stdout
         assert "HOME" in raw.stdout
+
+
+@requires_namespaces
+def test_aggregate_process_tree_memory_limit(project: Path) -> None:
+    """Children below the per-process limit are bounded by tree-wide RSS."""
+    limits = SandboxLimits(
+        timeout_s=15,
+        cpu_s=15,
+        memory_mb=160,
+        disk_mb=64,
+        max_processes=16,
+        max_workspace_bytes=2_000_000,
+    )
+    script = (
+        "import subprocess, time\n"
+        "code = \"b=bytearray(50*1024*1024); b[::4096]=b'x'; import time; time.sleep(5)\"\n"
+        "procs = [subprocess.Popen(['/usr/bin/python3', '-c', code]) for _ in range(4)]\n"
+        "for proc in procs: proc.wait()\n"
+        "print('finished')\n"
+    )
+    with NamespaceSandbox(project, limits) as sandbox:
+        assert sandbox.prove().proven
+        raw = sandbox.run(["/usr/bin/python3", "-c", script], timeout_s=10)
+    assert raw.exit_code is None
+    assert "aggregate memory limit exceeded" in (raw.error or "")
+
+
+@requires_namespaces
+def test_process_count_limit(project: Path) -> None:
+    """RLIMIT_NPROC inside the namespace stops a fork explosion."""
+    limits = SandboxLimits(
+        timeout_s=15,
+        cpu_s=15,
+        memory_mb=512,
+        disk_mb=64,
+        max_processes=16,
+        max_workspace_bytes=2_000_000,
+    )
+    script = (
+        "import os, time\n"
+        "pids=[]\n"
+        "try:\n"
+        "    for _ in range(30):\n"
+        "        pid=os.fork()\n"
+        "        if pid==0:\n"
+        "            time.sleep(0.5); os._exit(0)\n"
+        "        pids.append(pid)\n"
+        "except OSError as exc:\n"
+        "    print('limited', type(exc).__name__, len(pids))\n"
+        "for pid in pids:\n"
+        "    try: os.waitpid(pid, 0)\n"
+        "    except OSError: pass\n"
+        "print('done', len(pids))\n"
+    )
+    with NamespaceSandbox(project, limits) as sandbox:
+        proof = sandbox.prove()
+        assert proof.proven is True
+        assert "process_limit_active" in proof.checks
+        raw = sandbox.run(["/usr/bin/python3", "-c", script], timeout_s=10)
+    assert raw.exit_code == 0, raw.stderr
+    assert "limited" in raw.stdout
+    assert "done 14" in raw.stdout
 
 
 @requires_namespaces

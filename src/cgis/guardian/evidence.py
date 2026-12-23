@@ -107,6 +107,12 @@ _FILES_PLACEHOLDER = "{files}"
 _TESTS_PLACEHOLDER = "{tests}"
 #: Bound on reading a fallback test file; the scan is a heuristic, not a parser.
 _MAX_TEST_READ_BYTES = 262_144
+#: Output signatures of a test runner/reproduction that never started (missing
+#: module, bad invocation) rather than a test that ran and failed.
+_STARTUP_FAILURE = re.compile(
+    r"(?i)(?:No module named\b|ModuleNotFoundError|can't open file|"
+    r"unrecognized arguments|usage: pytest|pytest: error:|error: file or directory not found)"
+)
 
 
 class EnvironmentIdentity(BaseModel, frozen=True):
@@ -732,6 +738,8 @@ def _classify_exit_one(raw: RawRun, kind: CommandKind) -> tuple[Outcome, str | N
         if raw.stdout.strip():
             return "ran_failed", None
         return "could_not_run", "command exited 1 with no stdout (failed to run)"
+    if _STARTUP_FAILURE.search(f"{raw.stdout}\n{raw.stderr}"):
+        return "could_not_run", "test runner or reproduction failed to start"
     if raw.stdout.strip() or raw.stderr.strip():
         return "ran_failed", None
     return "could_not_run", "command exited 1 with no output (failed to run)"
