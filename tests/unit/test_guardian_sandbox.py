@@ -6,8 +6,8 @@ exercised against a fake sandbox in `test_guardian_evidence.py`; here the
 isolation properties themselves are checked against the real kernel boundary.
 """
 
+import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -25,6 +25,7 @@ from cgis.guardian.sandbox import (
     SandboxLimits,
     UntrustedToolchainError,
     _copy_tree,
+    _uid_map_is_unprivileged,
 )
 
 _LINUX = sys.platform.startswith("linux")
@@ -43,22 +44,28 @@ _SMALL_LIMITS = SandboxLimits(
 )
 
 
-def _sandbox_works() -> bool:
-    """Whether this host can prove the namespace sandbox (probed once)."""
+def _namespaces_available() -> bool:
+    """Whether this host permits the unshare backend's user namespace.
+
+    This checks only the kernel capability, never ``prove()``: a broken proof or
+    launcher must fail the tests below, not turn them into skips.
+    """
     if not _LINUX:
         return False
     try:
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw)
-            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
-            with NamespaceSandbox(root, _SMALL_LIMITS) as sandbox:
-                return sandbox.prove().proven
-    except Exception:
+        result = subprocess.run(
+            ["unshare", "--user", "--map-root-user", "true"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
         return False
+    return result.returncode == 0
 
 
 requires_namespaces = pytest.mark.skipif(
-    not _sandbox_works(),
+    not _namespaces_available(),
     reason="requires Linux unprivileged user/mount/net/pid namespaces and chroot",
 )
 
@@ -85,7 +92,9 @@ class TestIsolationProof:
         assert proof.reason is None
         assert proof.identity
         assert "fresh_pid_namespace" in proof.checks
+        assert "uid_mapped_not_host_root" in proof.checks
         assert "host_home_marker_hidden" in proof.checks
+        assert "host_outside_marker_hidden" in proof.checks
         assert "network_namespace_isolated" in proof.checks
         assert "workspace_is_disposable_copy" in proof.checks
         assert "environment_scrubbed" in proof.checks
@@ -165,13 +174,13 @@ def test_aggregate_process_tree_memory_limit(project: Path) -> None:
         max_processes=16,
         max_workspace_bytes=2_000_000,
     )
-    script = (
-        "import subprocess, time\n"
-        "code = \"b=bytearray(50*1024*1024); b[::4096]=b'x'; import time; time.sleep(5)\"\n"
-        "procs = [subprocess.Popen(['/usr/bin/python3', '-c', code]) for _ in range(4)]\n"
-        "for proc in procs: proc.wait()\n"
-        "print('finished')\n"
-    )
+    script = """\
+import subprocess, time
+code = 'b=bytearray(50*1024*1024); b[::4096]=b"x"*len(b[::4096]); import time; time.sleep(5)'
+procs = [subprocess.Popen(['/usr/bin/python3', '-c', code]) for _ in range(4)]
+for proc in procs: proc.wait()
+print('finished')
+"""
     with NamespaceSandbox(project, limits) as sandbox:
         assert sandbox.prove().proven
         raw = sandbox.run(["/usr/bin/python3", "-c", script], timeout_s=10)
@@ -254,7 +263,6 @@ def test_probe_symlinks_in_a_checkout_cannot_overwrite_host_files(
     assert victim.read_text(encoding="utf-8") == "original"
 
 
-@requires_namespaces
 def test_probe_refuses_a_directory_planted_as_a_probe_file(project: Path) -> None:
     """A checkout directory with a probe file's name makes isolation unproven, not unsafe."""
     (project / ".guardian_probe.py").mkdir()
@@ -345,7 +353,6 @@ def test_untrusted_interpreter_symlink_is_refused_and_not_exposed(
         pass
 
 
-@requires_namespaces
 def test_symlinked_venv_outside_trusted_root_is_refused(tmp_path: Path, project: Path) -> None:
     """A trusted toolchain root's `.venv` must resolve inside that root."""
     private = tmp_path / "private_venv"
@@ -587,6 +594,56 @@ class TestRealCommandOutcomes:
         )
         assert evidence.status == "could_not_run"
         assert evidence.results == ()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("0 1001 1\n", True),
+        ("0 0 1\n", False),
+        ("", False),
+        ("0 1001 2\n", False),
+        ("not-a-map", False),
+    ],
+)
+def test_uid_map_must_map_root_to_a_non_root_host_uid(raw: str, expected: bool) -> None:
+    """A nested root mapping (0 0 1) is host root and must never count as unprivileged."""
+    assert _uid_map_is_unprivileged(raw) is expected
+
+
+def test_current_interpreter_prefix_is_approved_as_a_toolchain_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Installs outside /usr and the uv tree (e.g. CI toolcache) stay trusted."""
+    prefix = tmp_path / "custom-python"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").symlink_to(prefix / "bin" / "python")
+    monkeypatch.setattr(sandbox_module.sys, "base_prefix", str(prefix))
+    assert sandbox_module._python_mount_root(venv) == prefix.resolve()  # noqa: SLF001
+
+
+def test_run_refuses_before_proof(project: Path) -> None:
+    """NamespaceSandbox.run() cannot execute anything until prove() has succeeded."""
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        raw = sandbox.run(["/usr/bin/python3", "-c", "print('must not run')"])
+    assert raw.started is False
+    assert "not been proven" in (raw.error or "")
+    assert raw.stdout == ""
+
+
+def test_unshare_isolates_ipc_namespace(project: Path) -> None:
+    """The sandbox argv includes IPC namespace isolation (SysV/POSIX mqueue)."""
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        argv = sandbox._unshare_argv(project, project, ".", ["/bin/true"])  # noqa: SLF001
+    assert "--ipc" in argv
+
+
+def test_launcher_uses_recursive_bind_mounts() -> None:
+    """Containerised hosts expose submounts (/etc/hosts etc.); plain --bind fails."""
+    assert "mount --rbind" in sandbox_module._LAUNCHER  # noqa: SLF001
 
 
 def test_copy_tree_is_bounded(tmp_path: Path) -> None:

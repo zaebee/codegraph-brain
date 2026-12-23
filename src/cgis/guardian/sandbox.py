@@ -286,12 +286,12 @@ def _python_mount_root(venv: Path) -> Path | None:
     """The approved host tree a trusted toolchain's interpreter needs mounted.
 
     The interpreter symlink comes from the toolchain checkout, so it is only
-    trusted when it resolves into a system Python tree (already mounted) or the
-    fixed uv-managed Python tree. Any other host target is refused rather than
-    bound into the sandbox: a reviewed `.venv/bin/python` pointing at a private
-    directory must not expose that directory. When a uv Python is approved the
-    mount is always the fixed uv root, never a directory derived from the
-    symlink.
+    trusted when it resolves into a system Python tree (already mounted), the
+    fixed uv-managed Python tree, or the interpreter Guardian itself runs under.
+    Any other host target is refused rather than bound into the sandbox: a
+    reviewed `.venv/bin/python` pointing at a private directory must not expose
+    that directory. When a uv Python is approved the mount is always the fixed
+    uv root, never a directory derived from the symlink.
     """
     python = venv / "bin" / "python"
     if not python.exists():
@@ -320,6 +320,17 @@ def _python_mount_root(venv: Path) -> Path | None:
         and raw.parts[: len(uv_root.parts)] == uv_root.parts
     ):
         return uv_root
+    # The interpreter Guardian itself runs under is trusted toolchain too; this
+    # covers installs outside /usr and the uv tree (e.g. GitHub's
+    # /opt/hostedtoolcache Python). Never bind an ancestor of the host home.
+    base_prefix = Path(sys.base_prefix).resolve()
+    home = Path.home().resolve()
+    if (
+        base_prefix not in (Path("/"), home)
+        and not home.is_relative_to(base_prefix)
+        and resolved.is_relative_to(base_prefix)
+    ):
+        return base_prefix
     _msg = f"refusing interpreter target outside approved trees: {resolved}"
     raise UntrustedToolchainError(_msg)
 
@@ -600,6 +611,21 @@ def _process_limit_active(report: Mapping[str, object], limits: SandboxLimits) -
     return 0 < soft <= limits.max_processes
 
 
+def _uid_map_is_unprivileged(raw: object) -> bool:
+    """Whether uid 0 inside the namespace maps to a non-zero host uid.
+
+    ``uid_map = "0 0 1"`` means Guardian itself runs as root and the sandbox
+    root is host root (owner-read on root-only files in the read-only system
+    mounts), so it must never pass as an unprivileged mapping.
+    """
+    for line in str(raw or "").strip().splitlines():
+        parts = line.split()
+        if len(parts) != 3 or parts[0] != "0":
+            continue
+        return parts[2] == "1" and parts[1].isdigit() and int(parts[1]) != 0
+    return False
+
+
 def _trusted_venv(toolchain_root: Path) -> Path | None:
     """Resolved `.venv` directory inside an explicitly trusted toolchain root."""
     venv = toolchain_root / ".venv"
@@ -646,6 +672,7 @@ class NamespaceSandbox:
         self._python_root: Path | None = None
         self._cache: Path | None = None
         self._counter = 0
+        self._proven = False
 
     def __enter__(self) -> "NamespaceSandbox":
         """Create a private temp base and copy the project once.
@@ -719,6 +746,7 @@ class NamespaceSandbox:
             "--map-root-user",
             "--mount",
             "--net",
+            "--ipc",
             "--pid",
             "--fork",
             "--kill-child",
@@ -743,6 +771,7 @@ class NamespaceSandbox:
         Any unshare/probe failure makes `proven` False with a concrete reason;
         the caller then runs no command at all.
         """
+        self._proven = False
         if self._temp is None:
             return IsolationProof(
                 proven=False,
@@ -762,25 +791,27 @@ class NamespaceSandbox:
                 identity="",
                 reason="host home directory is unavailable for the isolation probe",
             )
-        try:
-            marker_in_home.write_text("host", encoding="utf-8")
-        except OSError as exc:
-            return IsolationProof(
-                proven=False,
-                backend=self.backend,
-                identity="",
-                reason=f"cannot place host-home probe marker: {exc}",
-            )
         workspace_marker = f".guardian_probe_marker_{token}"
+        probe_payload = {
+            "home_marker": str(marker_in_home),
+            "outside_marker": str(outside_marker),
+            "workspace_marker": workspace_marker,
+        }
+        marker_placed = False
         try:
-            probe_payload = {
-                "home_marker": str(marker_in_home),
-                "outside_marker": str(outside_marker),
-                "workspace_marker": workspace_marker,
-            }
             work, root = self._next_workspace()
             _write_trusted_file(work / ".guardian_probe.json", json.dumps(probe_payload))
             _write_trusted_file(work / ".guardian_probe.py", _PROBE_SCRIPT)
+            try:
+                marker_in_home.write_text("host", encoding="utf-8")
+            except OSError as exc:
+                return IsolationProof(
+                    proven=False,
+                    backend=self.backend,
+                    identity="",
+                    reason=f"cannot place host-home probe marker: {exc}",
+                )
+            marker_placed = True
             python = "/usr/bin/python3"
             raw = self._run_unshare(
                 work,
@@ -799,8 +830,9 @@ class NamespaceSandbox:
                 reason=f"sandbox preparation failed: {type(exc).__name__}: {exc}",
             )
         finally:
-            with contextlib.suppress(OSError):
-                marker_in_home.unlink()
+            if marker_placed:
+                with contextlib.suppress(OSError):
+                    marker_in_home.unlink()
         marker_in_project = self.project_root / workspace_marker
         marker_leaked = marker_in_project.exists()
         if raw.started is False or raw.timed_out or raw.cancelled:
@@ -838,7 +870,7 @@ class NamespaceSandbox:
         disk_bytes = self.limits.disk_mb * 1024 * 1024
         checks = {
             "fresh_pid_namespace": report.get("pid") == 1,
-            "uid_mapped_not_host_root": bool(str(report.get("uid_map", "")).strip()),
+            "uid_mapped_not_host_root": _uid_map_is_unprivileged(report.get("uid_map")),
             "host_home_marker_hidden": not report.get("home_marker_visible", True),
             "host_outside_marker_hidden": not report.get("outside_marker_visible", True),
             "network_namespace_isolated": bool(report.get("network_blocked")),
@@ -880,6 +912,7 @@ class NamespaceSandbox:
                 checks=passed,
                 reason="isolation probe failed: " + ", ".join(failed),
             )
+        self._proven = True
         return IsolationProof(
             proven=True,
             backend=self.backend,
@@ -946,6 +979,8 @@ class NamespaceSandbox:
         """Run one argv inside a fresh namespace and disposable copy."""
         if not argv:
             return RawRun(started=False, error="empty command")
+        if not self._proven:
+            return RawRun(started=False, error="sandbox isolation has not been proven")
         if cancel is not None and cancel.is_set():
             return RawRun(cancelled=True)
         try:
@@ -987,23 +1022,27 @@ _LAUNCHER = r"""#!/bin/sh
 set -eu
 root="$1"; work="$2"; venv="$3"; pyroot="$4"; cache="$5"
 work_mb="$6"; root_mb="$7"; home_mb="$8"; procs="$9"; workdir="${10}"; shift 10
+mount_ro() {
+  src="$1"; dst="$2"
+  mkdir -p "$dst"
+  mount --rbind "$src" "$dst"
+  # --rbind preserves submounts (e.g. Docker's /etc/hosts, /etc/resolv.conf);
+  # remount every bind below the target read-only, deepest first.
+  awk -v root="$dst" '$5 == root || index($5, root "/") == 1 { print $5 }' /proc/self/mountinfo \
+    | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2- \
+    | while IFS= read -r mp; do mount -o remount,ro,bind "$mp" || exit 1; done
+}
 mount --make-rprivate /
 mount -t tmpfs -o size="${root_mb}m" tmpfs "$root"
 mkdir -p "$root/usr" "$root/bin" "$root/lib" "$root/etc" "$root/proc" "$root/dev" \
          "$root/tmp" "$root/work" "$root/home"
 if [ -d /lib64 ]; then
-  mkdir -p "$root/lib64"
-  mount --bind /lib64 "$root/lib64"
-  mount -o remount,ro,bind "$root/lib64"
+  mount_ro /lib64 "$root/lib64"
 fi
-mount --bind /usr "$root/usr"
-mount -o remount,ro,bind "$root/usr"
-mount --bind /bin "$root/bin"
-mount -o remount,ro,bind "$root/bin"
-mount --bind /lib "$root/lib"
-mount -o remount,ro,bind "$root/lib"
-mount --bind /etc "$root/etc"
-mount -o remount,ro,bind "$root/etc"
+mount_ro /usr "$root/usr"
+mount_ro /bin "$root/bin"
+mount_ro /lib "$root/lib"
+mount_ro /etc "$root/etc"
 mount -t proc proc "$root/proc"
 for d in null zero urandom random; do
   if [ -e "/dev/$d" ]; then
