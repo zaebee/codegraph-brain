@@ -63,7 +63,7 @@ def test_cgis_guardian_nested_reads_below_flat(
 
     (Re-pinned in feat/786-zai-provider: adding two more providers,
     providers/zai.py and providers/openai.py, tightened the providers/ cluster
-    and raised Q from 0.3375 to 0.3603, over the 0.35 split threshold —
+    and raised Q from 0.3375 to 0.3539, over the 0.35 split threshold —
     borderline → split. Divergence moved 0.5629 → 0.5345, so the nested layout
     stayed at least as aligned; the load-bearing claim D < 1.0 is unchanged.)"""
     store, _, _ = root_graph_data

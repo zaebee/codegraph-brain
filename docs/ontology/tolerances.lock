@@ -20,7 +20,7 @@ project_domains:
   pipeline: 0.25
   storage: 0.20
   query: 0.24
-  guardian: 0.29
+  guardian: 0.26
   cli: 0.03
   api: 0.03
   bench: 0.05

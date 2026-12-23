@@ -62,7 +62,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> list[di
             )
             return response
 
-    monkeypatch.setattr(mod.httpx, "AsyncClient", _Client)
+    monkeypatch.setattr(httpx, "AsyncClient", _Client)
     return sent
 
 

@@ -18,11 +18,10 @@ exact JSON shape, and `skeptic.py` parses and validates the reply defensively.
 
 from typing import Any, ClassVar, Final, override
 
-import httpx
-from pydantic import BaseModel
-
-from cgis.guardian.providers.base import ProviderUsage
-from cgis.guardian.providers.openai_compatible import OpenAICompatibleProvider
+from cgis.guardian.providers.openai_compatible import (
+    OpenAICompatibleProvider,
+    OpenAICompatibleQuotaError,
+)
 
 #: GLM Coding Plan's OpenAI-compatible base (the standard API is
 #: https://api.z.ai/api/paas/v4).
@@ -36,10 +35,8 @@ DEFAULT_REQUEST_TIMEOUT: Final = 300.0
 #: a runaway or truncated reply; a cut-off reply is raised rather than returned.
 DEFAULT_MAX_TOKENS: Final = 32000
 
-_TOO_MANY_REQUESTS: Final = 429
 
-
-class ZAIQuotaError(RuntimeError):
+class ZAIQuotaError(OpenAICompatibleQuotaError):
     """Raised on HTTP 429 from Z.ai.
 
     Never swallowed into "no verdict": a spent quota must be visible as a
@@ -51,6 +48,9 @@ class ZAIProvider(OpenAICompatibleProvider):
     """A GLM model reached through Z.ai's OpenAI-compatible chat API."""
 
     name: ClassVar[str] = "zai"
+    _provider_label: ClassVar[str] = "Z.ai"
+    _quota_error_cls: ClassVar[type[RuntimeError]] = ZAIQuotaError
+    _json_object_mode: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -69,68 +69,10 @@ class ZAIProvider(OpenAICompatibleProvider):
         """
         super().__init__(api_key, model_name, timeout, max_tokens, temperature)
         # Empty or whitespace-only values collapse to the default, and a
-        # trailing slash is removed so url building is one expression.
+        # trailing slash is removed so URL building is one expression.
         self._base_url = (base_url or "").strip().rstrip("/") or DEFAULT_ZAI_BASE_URL
-
-    @override
-    def _payload(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
-        """The request body: the shared chat-completions fields."""
-        return self._shared_payload(system_prompt, user_prompt)
-
-    @override
-    def _response_format(self, schema: type[BaseModel]) -> dict[str, Any]:
-        """Z.ai's documented JSON mode; the schema is already in the prompt."""
-        del schema
-        return {"type": "json_object"}
 
     @override
     async def _post(self, payload: dict[str, Any]) -> str:
         """One completion call; return the message content or raise a named error."""
-        headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(
-                f"{self._base_url}/chat/completions", headers=headers, json=payload
-            )
-        if response.status_code == _TOO_MANY_REQUESTS:
-            _msg = (
-                f"Z.ai returned 429 for {self._model_name}: "
-                f"{response.text.strip()[:400] or '(empty body)'}. "
-                f"A run that continued would record unanswered findings, which is "
-                f"indistinguishable from a skeptic that refutes nothing."
-            )
-            raise ZAIQuotaError(_msg)
-        if response.is_error:
-            _msg = (
-                f"Z.ai returned HTTP {response.status_code} for {self._model_name}: "
-                f"{response.text.strip()[:400] or '(empty body)'}"
-            )
-            raise RuntimeError(_msg)
-        body = response.json()
-        if not body.get("choices"):
-            _msg = f"Z.ai returned no choices for {self._model_name}: {body}"
-            raise RuntimeError(_msg)
-        choice = body["choices"][0]
-        usage = body.get("usage") or {}
-        self._record_usage(
-            ProviderUsage(
-                prompt_tokens=int(usage.get("prompt_tokens") or 0),
-                completion_tokens=int(usage.get("completion_tokens") or 0),
-            )
-        )
-        message = choice.get("message") or {}
-        content = str(message.get("content") or "")
-        reasoning = str(message.get("reasoning_content") or "")
-        if choice.get("finish_reason") == "length":
-            _msg = (
-                f"{self._model_name} hit the {self._max_tokens}-token budget before finishing. "
-                f"Raise max_tokens; the reply so far is reasoning, not an answer."
-            )
-            raise RuntimeError(_msg)
-        if not content.strip() and reasoning.strip():
-            _msg = (
-                f"{self._model_name} returned reasoning but no content. "
-                f"The answer was cut off before it reached `content`; the "
-                f"reasoning alone is not a verdict."
-            )
-            raise RuntimeError(_msg)
-        return content
+        return await self._post_chat_completion(payload, base_url=self._base_url)
