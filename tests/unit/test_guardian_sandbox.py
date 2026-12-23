@@ -665,3 +665,24 @@ def test_copy_tree_preserves_symlinks_without_following(tmp_path: Path) -> None:
     _copy_tree(source, target, max_bytes=1_000_000)
     assert (target / "link").is_symlink()
     assert (target / "link").readlink() == Path("/etc/passwd")
+
+
+def test_symlinked_uv_cache_is_not_mounted(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ~/.cache/uv symlink must not become a route to arbitrary host files."""
+    home = tmp_path / "home"
+    (home / ".cache").mkdir(parents=True)
+    secret = tmp_path / "secret"
+    secret.mkdir()
+    (secret / "marker").write_text("host-secret", encoding="utf-8")
+    (home / ".cache" / "uv").symlink_to(secret)
+    monkeypatch.setenv("HOME", str(home))
+
+    assert sandbox_module._trusted_uv_cache() is None  # noqa: SLF001
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        assert sandbox._cache is None  # noqa: SLF001
+
+    (home / ".cache" / "uv").unlink()
+    (home / ".cache" / "uv").mkdir()
+    assert sandbox_module._trusted_uv_cache() == home / ".cache" / "uv"  # noqa: SLF001

@@ -162,12 +162,16 @@ class SandboxLimits(BaseModel, frozen=True):
 
     timeout_s: float = Field(default=120.0, gt=0)
     cpu_s: int = Field(default=120, ge=1)
+    #: Per-process RLIMIT_AS, and the threshold for the sampled aggregate RSS
+    #: monitor. Aggregate enforcement is best-effort between samples; it is not
+    #: a cgroup hard cap.
     memory_mb: int = Field(default=2048, ge=64)
     disk_mb: int = Field(default=1024, ge=1)
     max_output_chars: int = Field(default=DEFAULT_MAX_OUTPUT_CHARS, ge=256)
     max_workspace_bytes: int = Field(default=DEFAULT_MAX_WORKSPACE_BYTES, ge=1024)
-    #: Process-tree cap: RLIMIT_NPROC in the sandbox namespace plus a host-side
-    #: descendant-count check; also bounds the number of memory allocations.
+    #: Process-tree cap: RLIMIT_NPROC in the sandbox namespace plus a sampled
+    #: host-side descendant-count check (best-effort between samples); also
+    #: bounds the number of memory allocations.
     max_processes: int = Field(default=64, ge=2)
 
 
@@ -333,6 +337,26 @@ def _python_mount_root(venv: Path) -> Path | None:
         return base_prefix
     _msg = f"refusing interpreter target outside approved trees: {resolved}"
     raise UntrustedToolchainError(_msg)
+
+
+def _trusted_uv_cache() -> Path | None:
+    """The host uv cache to mount read-only, or None when it is unsafe.
+
+    ``~/.cache/uv`` is bind-mounted into the sandbox. A symlink there (for
+    example to the home directory) would make the cache mount a route to host
+    files the probe only checks at their original paths. Reject a symlinked
+    root and require the resolved directory to stay under ``~/.cache`` and not
+    be the home directory itself.
+    """
+    cache = Path.home() / ".cache" / "uv"
+    if cache.is_symlink() or not cache.is_dir():
+        return None
+    home = Path.home().resolve()
+    resolved = cache.resolve()
+    cache_parent = (Path.home() / ".cache").resolve()
+    if resolved == home or not resolved.is_relative_to(cache_parent):
+        return None
+    return cache
 
 
 def _drain_event(
@@ -700,8 +724,7 @@ class NamespaceSandbox:
             else:
                 self._venv = None
                 self._python_root = None
-            cache = Path.home() / ".cache" / "uv"
-            self._cache = cache if cache.is_dir() else None
+            self._cache = _trusted_uv_cache()
         except Exception:
             shutil.rmtree(temp, ignore_errors=True)
             self._temp = None
