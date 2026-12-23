@@ -812,6 +812,49 @@ class TestTestSelection:
         assert len(selection.files) == 2
 
 
+class TestMultiSourceTestAttribution:
+    """One failing test command must not back findings on another source."""
+
+    def test_failure_scope_is_per_test_target(self, tmp_path: Path) -> None:
+        """Separate test targets get separate pytest commands and scopes."""
+        repo = tmp_path
+        (repo / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+        python = repo / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("#!/bin/sh\n", encoding="utf-8")
+        (repo / "a.py").write_text("a = 1\n", encoding="utf-8")
+        (repo / "b.py").write_text("b = 2\n", encoding="utf-8")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_a.py").write_text(
+            "def test_a():\n    assert True\n", encoding="utf-8"
+        )
+        (repo / "tests" / "test_b.py").write_text(
+            "def test_b():\n    assert True\n", encoding="utf-8"
+        )
+        runs = [
+            RawRun(exit_code=0, stdout="Success: no issues", duration_s=0.01),
+            RawRun(exit_code=0, stdout="All checks passed!", duration_s=0.01),
+            RawRun(exit_code=1, stdout="FAILED tests/test_a.py", duration_s=0.01),
+            RawRun(exit_code=0, stdout="1 passed", duration_s=0.01),
+        ]
+        evidence, sandbox, _factory = _collect(repo, ("a.py", "b.py"), runs=runs)
+        assert evidence.status == "ran_failed"
+        test_calls = [call for call in sandbox.calls if "pytest" in call]
+        assert len(test_calls) == 2
+        assert test_calls[0][-1] == "tests/test_a.py"
+        assert test_calls[1][-1] == "tests/test_b.py"
+        findings = [
+            _FINDING.model_copy(update={"file": "a.py"}),
+            _FINDING.model_copy(update={"file": "b.py"}),
+        ]
+        annotated = annotate_findings(findings, evidence)
+        assert annotated[0].evidence_kind == "test"
+        assert annotated[0].confidence == min(100, _FINDING.confidence + EVIDENCE_CONFIDENCE_BONUS)
+        assert annotated[1].evidence_kind == "static"
+        assert annotated[1].confidence == _FINDING.confidence
+        assert annotated[1].repro_command is None
+
+
 class TestEvidenceGatedFindings:
     """Findings carry evidence_kind/repro_command/evidence_ref and confidence gates."""
 

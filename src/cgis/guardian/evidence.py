@@ -310,11 +310,20 @@ class VerifierConfig(BaseModel, frozen=True):
         return self
 
 
+class TestTarget(BaseModel, frozen=True):
+    """One test group and the changed sources that group's tests exercise."""
+
+    tests: tuple[str, ...] = ()
+    covered: tuple[str, ...] = ()
+
+
 class TestSelection(BaseModel, frozen=True):
     """Which targeted tests were selected and which changed files they cover."""
 
     files: tuple[str, ...] = ()
     covered_files: tuple[str, ...] = ()
+    #: Per-group attribution so a failing command upgrades only its own sources.
+    targets: tuple[TestTarget, ...] = ()
     reason: Literal["changed-tests", "import-graph", "name-match", "full-suite", "none"] = "none"
 
 
@@ -522,15 +531,23 @@ def select_tests(
             cap=max_test_files,
         )
     covered_set: set[str] = set()
+    groups: dict[tuple[str, ...], list[str]] = {}
     for test_file in selected:
         covered_set.update(linked[test_file])
         covered_set.add(test_file)
+        scope = tuple(sorted(linked[test_file] | {test_file}))
+        groups.setdefault(scope, []).append(test_file)
+    targets = tuple(
+        TestTarget(tests=tuple(sorted(group_tests)), covered=scope)
+        for scope, group_tests in sorted(groups.items())
+    )
     reason: Literal["changed-tests", "import-graph", "name-match"] = "changed-tests"
     if not has_changed_tests:
         reason = "import-graph" if graph_used else "name-match"
     return TestSelection(
         files=tuple(selected),
         covered_files=tuple(sorted(covered_set)),
+        targets=targets,
         reason=reason,
     )
 
@@ -556,19 +573,37 @@ def _expand_argv(
     return tuple(expanded)
 
 
+def _target_selections(tests: TestSelection) -> list[TestSelection]:
+    """One selection per test group, or the selection itself when ungrouped."""
+    if not tests.targets:
+        return [tests]
+    return [
+        TestSelection(
+            files=target.tests,
+            covered_files=target.covered,
+            reason=tests.reason,
+        )
+        for target in tests.targets
+    ]
+
+
 def _plan_explicit(
     config: VerifierConfig, files: list[str], tests: TestSelection
 ) -> tuple[list[_Plan], str | None]:
     """Expand explicit trusted command templates into concrete plans."""
     plans: list[_Plan] = []
     for command in config.commands or ():
-        argv = _expand_argv(command.argv, files, tests)
-        if argv is None:
-            continue
-        scope = (
-            tests.covered_files if command.kind == "test" and tests.covered_files else tuple(files)
-        )
-        plans.append(_Plan(kind=command.kind, argv=argv, files=scope))
+        selections = _target_selections(tests) if _TESTS_PLACEHOLDER in command.argv else [tests]
+        for selection in selections:
+            argv = _expand_argv(command.argv, files, selection)
+            if argv is None:
+                continue
+            scope = (
+                selection.covered_files
+                if command.kind == "test" and selection.covered_files
+                else tuple(files)
+            )
+            plans.append(_Plan(kind=command.kind, argv=argv, files=scope))
     if not plans:
         return [], "no verifier command applies to the changed files"
     return plans, None
@@ -601,22 +636,29 @@ def _default_plans(
                     missing_reason=missing_reason,
                 )
             )
-    test_argv: tuple[str, ...] | None = None
+    template = (config.python, "-m", "pytest", "-q", _TESTS_PLACEHOLDER)
     if tests.reason == "full-suite":
-        test_argv = (config.python, "-m", "pytest", "-q")
-    elif tests.files:
-        test_argv = _expand_argv(
-            (config.python, "-m", "pytest", "-q", _TESTS_PLACEHOLDER), files, tests
-        )
-    if test_argv is not None:
         plans.append(
             _Plan(
                 kind="test",
-                argv=test_argv,
+                argv=(config.python, "-m", "pytest", "-q"),
                 files=tests.covered_files or tuple(files),
                 missing_reason=missing_reason,
             )
         )
+    elif tests.targets or tests.files:
+        for selection in _target_selections(tests):
+            test_argv = _expand_argv(template, files, selection)
+            if test_argv is None:
+                continue
+            plans.append(
+                _Plan(
+                    kind="test",
+                    argv=test_argv,
+                    files=selection.covered_files or tuple(files),
+                    missing_reason=missing_reason,
+                )
+            )
     if config.repro_command is not None:
         repro_argv = _expand_argv(config.repro_command, files, tests)
         if repro_argv is not None:

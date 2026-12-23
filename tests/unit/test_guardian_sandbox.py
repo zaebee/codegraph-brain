@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from cgis.guardian import sandbox as sandbox_module
 from cgis.guardian.evidence import (
     TrustedCommand,
     VerifierConfig,
@@ -86,6 +87,9 @@ class TestIsolationProof:
         assert "cpu_limit_active" in proof.checks
         assert "memory_limit_active" in proof.checks
         assert "disk_limit_active" in proof.checks
+        assert "capabilities_dropped" in proof.checks
+        assert "no_new_privs" in proof.checks
+        assert "filesystem_quotas_active" in proof.checks
 
     def test_run_is_disposable_and_scrubbed(self, project: Path, tmp_path: Path) -> None:
         """No host home, no host sibling, no inherited secrets, no host writes."""
@@ -219,6 +223,65 @@ def test_reviewed_code_has_no_capabilities_and_cannot_remount_toolchain(project:
     assert "NoNewPrivs" in caps.stdout
     assert remount.exit_code != 0
     assert "permission denied" in remount.stderr.lower() or "superuser" in remount.stderr.lower()
+
+
+@requires_namespaces
+def test_workspace_and_tmpfs_quotas_bound_total_storage(project: Path) -> None:
+    """Total writable storage is capped, not just each file via RLIMIT_FSIZE."""
+    limits = _SMALL_LIMITS.model_copy(update={"disk_mb": 1, "max_workspace_bytes": 2_000_000})
+    with NamespaceSandbox(project, limits) as sandbox:
+        proof = sandbox.prove()
+        assert proof.proven is True
+        raw = sandbox.run(
+            [
+                "/usr/bin/python3",
+                "-c",
+                (
+                    "import os;\n"
+                    "for mp in ('/','/tmp','/home','/work'):\n"
+                    "    st=os.statvfs(mp); print(mp, st.f_frsize*st.f_blocks)\n"
+                    "ok=0\n"
+                    "try:\n"
+                    "    for i in range(4):\n"
+                    "        open(f'fill{i}.bin','wb').write(b'x'*300000); ok+=1\n"
+                    "except OSError as exc:\n"
+                    "    print('error', type(exc).__name__, 'wrote', ok)\n"
+                ),
+            ],
+            timeout_s=10,
+        )
+    assert raw.exit_code == 0, raw.stderr
+    lines = {
+        parts[0]: int(parts[1])
+        for line in raw.stdout.splitlines()
+        if len(parts := line.split()) == 2 and parts[1].isdigit()
+    }
+    assert lines["/work"] <= 1024 * 1024 + 64 * 1024
+    assert lines["/tmp"] <= 1024 * 1024 + 64 * 1024
+    assert lines["/home"] <= 1024 * 1024 + 64 * 1024
+    assert lines["/"] <= 1024 * 1024 + 64 * 1024
+    assert "error OSError wrote 3" in raw.stdout
+
+
+def test_enter_failure_removes_partial_temp_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused copy must not leave its temp directory behind."""
+    created: list[Path] = []
+    original = sandbox_module.tempfile.mkdtemp
+
+    def capture(*args: object, **kwargs: object) -> str:
+        path = original(*args, **kwargs)
+        created.append(Path(path))
+        return path
+
+    monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", capture)
+    (tmp_path / "big.bin").write_bytes(b"x" * 20_000)
+    limits = SandboxLimits(max_workspace_bytes=1024)
+    with pytest.raises(OSError, match="workspace copy exceeds"), NamespaceSandbox(tmp_path, limits):
+        pass
+    assert created
+    assert not created[0].exists()
 
 
 @requires_namespaces

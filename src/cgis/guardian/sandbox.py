@@ -123,6 +123,13 @@ try:
             status[key] = value.strip()
 except OSError:
     pass
+def fs_total(path):
+    try:
+        st = os.statvfs(path)
+        return st.f_frsize * st.f_blocks
+    except OSError:
+        return -1
+fs_bytes = {p: fs_total(p) for p in ("/", "/tmp", "/home", "/work")}
 sys.stdout.write("PROBE:" + json.dumps({
     "pid": os.getpid(),
     "uid": os.getuid(),
@@ -144,6 +151,7 @@ sys.stdout.write("PROBE:" + json.dumps({
     "cap_bnd": status.get("CapBnd", "?"),
     "cap_amb": status.get("CapAmb", "?"),
     "no_new_privs": status.get("NoNewPrivs", "?"),
+    "fs_bytes": fs_bytes,
 }) + "\\n")
 """
 
@@ -409,6 +417,34 @@ def _write_trusted_file(path: Path, content: str) -> None:
         handle.write(content)
 
 
+def _within_limit(value: object, limit: int) -> bool:
+    """Whether a reported filesystem total is positive and within `limit` (+ rounding)."""
+    try:
+        size = int(str(value))
+    except (TypeError, ValueError):
+        return False
+    return 0 < size <= limit + 64 * 1024
+
+
+def _filesystems_bounded(report: Mapping[str, object], limits: SandboxLimits) -> bool:
+    """Check every writable tmpfs/workspace filesystem stayed within its size bound."""
+    raw = report.get("fs_bytes")
+    if not isinstance(raw, Mapping):
+        return False
+    mb = 1024 * 1024
+    scratch_limit = min(limits.disk_mb, 64) * mb
+    work_limit = limits.disk_mb * mb
+    return all(
+        _within_limit(raw.get(mount), limit)
+        for mount, limit in (
+            ("/", scratch_limit),
+            ("/tmp", scratch_limit),
+            ("/home", scratch_limit),
+            ("/work", work_limit),
+        )
+    )
+
+
 class NamespaceSandbox:
     """Linux namespace + chroot sandbox backed by `unshare` (stdlib only).
 
@@ -442,22 +478,34 @@ class NamespaceSandbox:
         self._counter = 0
 
     def __enter__(self) -> "NamespaceSandbox":
-        """Create a private temp base and copy the project once."""
-        self._temp = Path(tempfile.mkdtemp(prefix="guardian-sandbox-"))
-        self._base = self._temp / "base"
-        _copy_tree(
-            self.project_root,
-            self._base,
-            max_bytes=self.limits.max_workspace_bytes,
-        )
-        self._launcher = self._temp / "launcher.sh"
-        self._launcher.write_text(_LAUNCHER, encoding="utf-8")
-        self._launcher.chmod(0o700)
-        venv = self.toolchain_root / ".venv"
-        self._venv = venv if venv.is_dir() else None
-        self._python_root = _python_mount_root(venv) if self._venv is not None else None
-        cache = Path.home() / ".cache" / "uv"
-        self._cache = cache if cache.is_dir() else None
+        """Create a private temp base and copy the project once.
+
+        `__exit__` is not called when `__enter__` raises, so a partial copy
+        (e.g. one refused by `max_workspace_bytes`) must be removed here.
+        """
+        temp = Path(tempfile.mkdtemp(prefix="guardian-sandbox-"))
+        self._temp = temp
+        try:
+            self._base = temp / "base"
+            _copy_tree(
+                self.project_root,
+                self._base,
+                max_bytes=self.limits.max_workspace_bytes,
+            )
+            self._launcher = temp / "launcher.sh"
+            self._launcher.write_text(_LAUNCHER, encoding="utf-8")
+            self._launcher.chmod(0o700)
+            venv = self.toolchain_root / ".venv"
+            self._venv = venv if venv.is_dir() else None
+            self._python_root = _python_mount_root(venv) if self._venv is not None else None
+            cache = Path.home() / ".cache" / "uv"
+            self._cache = cache if cache.is_dir() else None
+        except Exception:
+            shutil.rmtree(temp, ignore_errors=True)
+            self._temp = None
+            self._base = None
+            self._launcher = None
+            raise
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -488,6 +536,8 @@ class NamespaceSandbox:
         venv = str(self._venv) if self._venv is not None else ""
         python_root = str(self._python_root) if self._python_root is not None else ""
         cache = str(self._cache) if self._cache is not None else ""
+        work_mb = max(1, self.limits.disk_mb)
+        scratch_mb = max(1, min(self.limits.disk_mb, 64))
         return [
             "unshare",
             "--user",
@@ -504,6 +554,10 @@ class NamespaceSandbox:
             venv,
             python_root,
             cache,
+            str(work_mb),
+            str(scratch_mb),
+            str(scratch_mb),
+            str(scratch_mb),
             workdir,
             *argv,
         ]
@@ -625,6 +679,7 @@ class NamespaceSandbox:
                 for key in ("cap_inh", "cap_prm", "cap_eff", "cap_bnd", "cap_amb")
             ),
             "no_new_privs": str(report.get("no_new_privs")) == "1",
+            "filesystem_quotas_active": _filesystems_bounded(report, self.limits),
         }
         passed = tuple(name for name, ok in checks.items() if ok)
         failed = [name for name, ok in checks.items() if not ok]
@@ -752,9 +807,11 @@ os.execvp(sys.argv[1], sys.argv[1:])
 #: mounts read-only; then chroots and execs the allowlisted argv with `env -i`.
 _LAUNCHER = r"""#!/bin/sh
 set -eu
-root="$1"; work="$2"; venv="$3"; pyroot="$4"; cache="$5"; workdir="$6"; shift 6
+root="$1"; work="$2"; venv="$3"; pyroot="$4"; cache="$5"
+work_mb="$6"; tmp_mb="$7"; home_mb="$8"; root_mb="$9"
+workdir="${10}"; shift 10
 mount --make-rprivate /
-mount -t tmpfs tmpfs "$root"
+mount -t tmpfs -o size="${root_mb}m" tmpfs "$root"
 mkdir -p "$root/usr" "$root/bin" "$root/lib" "$root/etc" "$root/proc" "$root/dev" \
          "$root/tmp" "$root/work" "$root/home"
 if [ -d /lib64 ]; then
@@ -777,10 +834,11 @@ for d in null zero urandom random; do
     mount --bind "/dev/$d" "$root/dev/$d"
   fi
 done
-mount -t tmpfs tmpfs "$root/tmp"
-mount -t tmpfs tmpfs "$root/home"
+mount -t tmpfs -o size="${tmp_mb}m" tmpfs "$root/tmp"
+mount -t tmpfs -o size="${home_mb}m" tmpfs "$root/home"
 mkdir -p "$root/home/sandbox/tmp"
-mount --bind "$work" "$root/work"
+mount -t tmpfs -o size="${work_mb}m" tmpfs "$root/work"
+cp -a "$work/." "$root/work/"
 if [ -n "$venv" ] && [ -d "$venv" ]; then
   mkdir -p "$root/work/.venv"
   mount --bind "$venv" "$root/work/.venv"
