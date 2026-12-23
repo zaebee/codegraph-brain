@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.41.0](https://github.com/zaebee/codegraph-brain/compare/codegraph-brain-v0.40.0...codegraph-brain-v0.41.0) (2026-12-23)
+
+
+### Features
+
+* **guardian:** record provider effort in live metrics and footer ([#794](https://github.com/zaebee/codegraph-brain/issues/794)) ([00dcf72](https://github.com/zaebee/codegraph-brain/commit/00dcf721fb0823d9bfdb3398ce2d8923163ce005))
+* **guardian:** sandboxed execution verifier and evidence-gated findings ([#791](https://github.com/zaebee/codegraph-brain/issues/791)) ([3b2e90e](https://github.com/zaebee/codegraph-brain/commit/3b2e90eba00e97dda6af81eade7dc43bcdf46f38))
+
+
+### Bug Fixes
+
+* **bench:** strip call parens in normalize_symbol without regex ([#654](https://github.com/zaebee/codegraph-brain/issues/654)) ([#790](https://github.com/zaebee/codegraph-brain/issues/790)) ([e5490ba](https://github.com/zaebee/codegraph-brain/commit/e5490bab2dbc768604f7011b2afa806dd7c6eea8))
+* **guardian:** keep the ingest error tail and check entry points via ast ([#623](https://github.com/zaebee/codegraph-brain/issues/623)) ([#792](https://github.com/zaebee/codegraph-brain/issues/792)) ([ffc22ed](https://github.com/zaebee/codegraph-brain/commit/ffc22ed454bddcba731027651575b6cf66e2828b))
+* **resolver:** resolve Python Class.method calls through same-file classes and their bases ([#795](https://github.com/zaebee/codegraph-brain/issues/795)) ([eb49ce7](https://github.com/zaebee/codegraph-brain/commit/eb49ce7ffd2f29e5239a9534ae3e0c08d8bbd736))
+* **scripts:** count unresolved health edges by target namespace ([#681](https://github.com/zaebee/codegraph-brain/issues/681)) ([#787](https://github.com/zaebee/codegraph-brain/issues/787)) ([f822cd1](https://github.com/zaebee/codegraph-brain/commit/f822cd15a0252df7fd05f00f98c09296ac90f133))
+* **typescript:** emit FUNCTION for const function expressions ([#793](https://github.com/zaebee/codegraph-brain/issues/793)) ([a008215](https://github.com/zaebee/codegraph-brain/commit/a008215a3603591ec9f402fe559fc20d4417e13c))
+
+
+### Documentation
+
+* auto-sync architecture graph and MCP reference ([#788](https://github.com/zaebee/codegraph-brain/issues/788)) ([208d715](https://github.com/zaebee/codegraph-brain/commit/208d715af47b64d362d45c39ab34728505021556))
+
 ## [0.40.0](https://github.com/zaebee/codegraph-brain/compare/codegraph-brain-v0.39.2...codegraph-brain-v0.40.0) (2026-11-05)
 
 
