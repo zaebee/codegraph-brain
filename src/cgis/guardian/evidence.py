@@ -637,26 +637,42 @@ def _target_selections(tests: TestSelection) -> list[TestSelection]:
     ]
 
 
+def _command_selections(command: TrustedCommand, tests: TestSelection) -> list[TestSelection]:
+    """Test selections one explicit command template expands over."""
+    if _TESTS_PLACEHOLDER not in command.argv:
+        return [tests]
+    return _target_selections(tests)
+
+
+def _explicit_plan_for(
+    command: TrustedCommand,
+    files: list[str],
+    tests: TestSelection,
+    selection: TestSelection,
+) -> _Plan | None:
+    """One concrete plan for a template/selection pair, or None to skip it."""
+    argv = _expand_argv(command.argv, files, selection)
+    if argv is None:
+        return None
+    if command.kind != "test":
+        scope = tuple(files)
+    elif tests.reason == "full-suite":
+        scope = ()
+    else:
+        scope = selection.covered_files or tuple(files)
+    return _Plan(kind=command.kind, argv=argv, files=scope)
+
+
 def _plan_explicit(
     config: VerifierConfig, files: list[str], tests: TestSelection
 ) -> tuple[list[_Plan], str | None]:
     """Expand explicit trusted command templates into concrete plans."""
     plans: list[_Plan] = []
     for command in config.commands or ():
-        selections = _target_selections(tests) if _TESTS_PLACEHOLDER in command.argv else [tests]
-        for selection in selections:
-            argv = _expand_argv(command.argv, files, selection)
-            if argv is None:
-                continue
-            if command.kind == "test":
-                scope = (
-                    ()
-                    if tests.reason == "full-suite"
-                    else (selection.covered_files or tuple(files))
-                )
-            else:
-                scope = tuple(files)
-            plans.append(_Plan(kind=command.kind, argv=argv, files=scope))
+        for selection in _command_selections(command, tests):
+            plan = _explicit_plan_for(command, files, tests, selection)
+            if plan is not None:
+                plans.append(plan)
     if not plans:
         return [], "no verifier command applies to the changed files"
     return plans, None
