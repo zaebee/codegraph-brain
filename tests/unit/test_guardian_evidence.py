@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from structlog.testing import capture_logs
 
 from cgis.core.models import Edge, EdgeType, Node, NodeType
+from cgis.core.paths import is_test_path
 from cgis.guardian.evidence import (
     EVIDENCE_CONFIDENCE_BONUS,
     EVIDENCE_FLAG,
@@ -35,6 +36,7 @@ from cgis.guardian.evidence import (
     apply_evidence,
     collect_evidence,
     evidence_for,
+    evidence_for_context,
     select_tests,
     verifier_config_from_env,
 )
@@ -42,7 +44,7 @@ from cgis.guardian.findings import Finding, ReviewResult
 from cgis.guardian.render import render_finding, render_report
 from cgis.guardian.sandbox import IsolationProof, RawRun, SandboxLimits
 from cgis.guardian.skeptic import build_judgement_prompt
-from cgis.query.test_selection import graph_test_links
+from cgis.query.targeted_tests import graph_test_links
 from cgis.storage.sqlite_store import SQLiteStore
 
 _FINDING = Finding(
@@ -240,7 +242,8 @@ class TestRunnerStartupFailures:
 
     def test_missing_pytest_module_is_could_not_run_not_test_evidence(self, tmp_path: Path) -> None:
         """`python -m pytest` exiting 1 for a missing module is setup failure."""
-        repo = _repo(tmp_path, test_files=("tests/test_a.py",))
+        repo = _repo(tmp_path, test_files=("tests/test_widget.py",))
+        (repo / "widget.py").write_text("x = 1\n", encoding="utf-8")
         runs = [
             RawRun(exit_code=0, stdout="Success: no issues", duration_s=0.01),
             RawRun(exit_code=0, stdout="All checks passed!", duration_s=0.01),
@@ -251,7 +254,7 @@ class TestRunnerStartupFailures:
                 duration_s=0.01,
             ),
         ]
-        evidence, _sandbox, _factory = _collect(repo, runs=runs)
+        evidence, _sandbox, _factory = _collect(repo, ("widget.py",), runs=runs)
         assert evidence.status == "could_not_run"
         assert evidence.results[-1].outcome == "could_not_run"
         assert "failed to start" in (evidence.results[-1].reason or "")
@@ -548,19 +551,22 @@ class TestOutcomesAndRecordedEvidence:
 
     def test_full_suite_is_opt_in_and_runs_without_selected_tests(self, tmp_path: Path) -> None:
         """Default selection is targeted; full suite needs the explicit opt-in."""
-        repo = _repo(tmp_path, test_files=("tests/test_a.py",))
+        repo = _repo(tmp_path, test_files=("tests/test_widget.py",))
+        (repo / "widget.py").write_text("x = 1\n", encoding="utf-8")
         raw = RawRun(exit_code=0, stdout="ok")
         default_config = VerifierConfig()
-        evidence, sandbox, _factory = _collect(repo, runs=[raw, raw, raw], config=default_config)
-        assert any("tests/test_a.py" in c for c in sandbox.calls)
+        evidence, sandbox, _factory = _collect(
+            repo, ("widget.py",), runs=[raw, raw, raw], config=default_config
+        )
+        assert any("tests/test_widget.py" in c for c in sandbox.calls)
         assert evidence.status == "ran_clean"
 
         full_config = VerifierConfig(full_suite=True)
         evidence_full, sandbox_full, _factory = _collect(
-            repo, runs=[raw, raw, raw], config=full_config
+            repo, ("widget.py",), runs=[raw, raw, raw], config=full_config
         )
         test_call = next(c for c in sandbox_full.calls if "pytest" in c)
-        assert "tests/test_a.py" not in test_call
+        assert "tests/test_widget.py" not in test_call
         assert "--" not in test_call or test_call[-1] == "-q"
         assert evidence_full.status == "ran_clean"
         assert all("--" in c or "pytest" in c for c in sandbox_full.calls)
@@ -864,24 +870,25 @@ class TestTestSelection:
 
     def test_a_corrupt_graph_db_falls_back_without_crashing(self, tmp_path: Path) -> None:
         """An unreadable graph DB is absence of graph links, not a failed review."""
-        repo = _repo(tmp_path, test_files=("tests/test_a.py",))
+        repo = _repo(tmp_path, test_files=("tests/test_widget.py",))
+        (repo / "widget.py").write_text("x = 1\n", encoding="utf-8")
         bad_db = repo / "graph.db"
         bad_db.write_text("not a sqlite database", encoding="utf-8")
         selection = select_tests(
             repo,
-            ["a.py"],
+            ["widget.py"],
             graph_db=bad_db,
             source_root="",
             full_suite=False,
             max_test_files=10,
         )
         assert selection.reason == "name-match"
-        assert "tests/test_a.py" in selection.files
+        assert "tests/test_widget.py" in selection.files
 
     def test_targeted_selection_is_capped(self, tmp_path: Path) -> None:
         """The targeted set is bounded; the rest needs the full-suite opt-in."""
         for index in range(4):
-            (tmp_path / f"test_mod{index}.py").write_text(
+            (tmp_path / f"test_mod_{index}.py").write_text(
                 "def test_x():\n    assert True\n", encoding="utf-8"
             )
         (tmp_path / "mod.py").write_text("def x():\n    return 1\n", encoding="utf-8")
@@ -906,30 +913,30 @@ class TestMultiSourceTestAttribution:
         python = repo / ".venv" / "bin" / "python"
         python.parent.mkdir(parents=True)
         python.write_text("#!/bin/sh\n", encoding="utf-8")
-        (repo / "a.py").write_text("a = 1\n", encoding="utf-8")
-        (repo / "b.py").write_text("b = 2\n", encoding="utf-8")
+        (repo / "alpha.py").write_text("a = 1\n", encoding="utf-8")
+        (repo / "beta.py").write_text("b = 2\n", encoding="utf-8")
         (repo / "tests").mkdir()
-        (repo / "tests" / "test_a.py").write_text(
-            "def test_a():\n    assert True\n", encoding="utf-8"
+        (repo / "tests" / "test_alpha.py").write_text(
+            "def test_alpha():\n    assert True\n", encoding="utf-8"
         )
-        (repo / "tests" / "test_b.py").write_text(
-            "def test_b():\n    assert True\n", encoding="utf-8"
+        (repo / "tests" / "test_beta.py").write_text(
+            "def test_beta():\n    assert True\n", encoding="utf-8"
         )
         runs = [
             RawRun(exit_code=0, stdout="Success: no issues", duration_s=0.01),
             RawRun(exit_code=0, stdout="All checks passed!", duration_s=0.01),
-            RawRun(exit_code=1, stdout="FAILED tests/test_a.py", duration_s=0.01),
+            RawRun(exit_code=1, stdout="FAILED tests/test_alpha.py", duration_s=0.01),
             RawRun(exit_code=0, stdout="1 passed", duration_s=0.01),
         ]
-        evidence, sandbox, _factory = _collect(repo, ("a.py", "b.py"), runs=runs)
+        evidence, sandbox, _factory = _collect(repo, ("alpha.py", "beta.py"), runs=runs)
         assert evidence.status == "ran_failed"
         test_calls = [call for call in sandbox.calls if "pytest" in call]
         assert len(test_calls) == 2
-        assert test_calls[0][-2:] == ("--", "tests/test_a.py")
-        assert test_calls[1][-2:] == ("--", "tests/test_b.py")
+        assert test_calls[0][-2:] == ("--", "tests/test_alpha.py")
+        assert test_calls[1][-2:] == ("--", "tests/test_beta.py")
         findings = [
-            _FINDING.model_copy(update={"file": "a.py"}),
-            _FINDING.model_copy(update={"file": "b.py"}),
+            _FINDING.model_copy(update={"file": "alpha.py"}),
+            _FINDING.model_copy(update={"file": "beta.py"}),
         ]
         annotated = annotate_findings(findings, evidence)
         assert annotated[0].evidence_kind == "test"
@@ -1176,3 +1183,335 @@ def test_the_logging_names_each_outcome(tmp_path: Path) -> None:
         collect_evidence(_repo(tmp_path / "x", toolchain=False), ("a.py",))
     text = " ".join(str(v) for entry in logs for v in entry.values()).lower()
     assert "could not run" in text or "toolchain missing" in text
+
+
+class TestReviewVerificationRegressions:
+    """Regressions from the #791 review: selection, classification and attribution."""
+
+    def test_changed_test_does_not_suppress_name_scan_for_changed_source(
+        self, tmp_path: Path
+    ) -> None:
+        """A changed test beside a changed source must not hide the source's tests."""
+        repo = tmp_path
+        (repo / "src").mkdir()
+        (repo / "tests").mkdir()
+        (repo / "src/widget.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+        (repo / "tests/test_widget.py").write_text(
+            "from src.widget import f\n\ndef test_f():\n    assert f() == 1\n",
+            encoding="utf-8",
+        )
+        (repo / "tests/test_other.py").write_text(
+            "def test_x():\n    assert True\n", encoding="utf-8"
+        )
+        selection = select_tests(
+            repo,
+            ["src/widget.py", "tests/test_other.py"],
+            graph_db=None,
+            source_root="src",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert "tests/test_widget.py" in selection.files
+        assert "tests/test_other.py" in selection.files
+        assert "src/widget.py" in selection.covered_files
+
+        both_changed = select_tests(
+            repo,
+            ["src/widget.py", "tests/test_widget.py"],
+            graph_db=None,
+            source_root="src",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert "src/widget.py" in both_changed.covered_files
+        assert "tests/test_widget.py" in both_changed.files
+
+    def test_short_stems_do_not_match_unrelated_tests(self, tmp_path: Path) -> None:
+        """One-character/substring stems must not select unrelated tests."""
+        first = tmp_path / "first"
+        (first / "src").mkdir(parents=True)
+        (first / "tests").mkdir()
+        (first / "src/a.py").write_text("x = 1\n", encoding="utf-8")
+        for name in ("test_alpha.py", "test_data.py", "test_zebra.py"):
+            (first / "tests" / name).write_text(
+                "def test_x():\n    assert True\n", encoding="utf-8"
+            )
+        assert (
+            select_tests(
+                first,
+                ["src/a.py"],
+                graph_db=None,
+                source_root="src",
+                full_suite=False,
+                max_test_files=10,
+            ).files
+            == ()
+        )
+
+        second = tmp_path / "second"
+        (second / "src").mkdir(parents=True)
+        (second / "tests").mkdir()
+        (second / "src/data.py").write_text("x = 1\n", encoding="utf-8")
+        (second / "tests/test_a.py").write_text(
+            "def test_x():\n    assert True\n", encoding="utf-8"
+        )
+        assert (
+            select_tests(
+                second,
+                ["src/data.py"],
+                graph_db=None,
+                source_root="src",
+                full_suite=False,
+                max_test_files=10,
+            ).files
+            == ()
+        )
+
+    def test_graph_links_both_changed_test_and_source(self, tmp_path: Path) -> None:
+        """Changing source + its test must still link the test to the source."""
+        db = tmp_path / "graph.db"
+        source = Node(
+            id="app.f",
+            type=NodeType.FUNCTION,
+            name="f",
+            file_path="a.py",
+            start_line=1,
+            end_line=2,
+        )
+        test = Node(
+            id="tests.test_app.test_f",
+            type=NodeType.FUNCTION,
+            name="test_f",
+            file_path="tests/test_app.py",
+            start_line=1,
+            end_line=2,
+            is_test=True,
+        )
+        edge = Edge(id="e1", source=test.id, target=source.id, type=EdgeType.IMPORTS)
+        with SQLiteStore(str(db)) as store:
+            store.save_graph([source, test], [edge])
+        linked = graph_test_links(
+            ["a.py", "tests/test_app.py"],
+            graph_db=db,
+            source_root="",
+            discovered_tests={"tests/test_app.py"},
+        )
+        assert linked == {"tests/test_app.py": {"a.py", "tests/test_app.py"}}
+
+    def test_graph_links_map_repo_relative_test_paths(self, tmp_path: Path) -> None:
+        """A graph ingested from the repo root keeps tests/ outside src/."""
+        db = tmp_path / "graph.db"
+        source = Node(
+            id="pkg.f",
+            type=NodeType.FUNCTION,
+            name="f",
+            file_path="src/a.py",
+            start_line=1,
+            end_line=2,
+        )
+        test = Node(
+            id="tests.test_app.test_f",
+            type=NodeType.FUNCTION,
+            name="test_f",
+            file_path="tests/test_app.py",
+            start_line=1,
+            end_line=2,
+            is_test=True,
+        )
+        edge = Edge(id="e1", source=test.id, target=source.id, type=EdgeType.IMPORTS)
+        with SQLiteStore(str(db)) as store:
+            store.save_graph([source, test], [edge])
+        linked = graph_test_links(
+            ["src/a.py"],
+            graph_db=db,
+            source_root="src",
+            discovered_tests={"tests/test_app.py"},
+        )
+        assert linked == {"tests/test_app.py": {"src/a.py"}}
+
+    def test_failing_pytest_output_with_module_not_found_is_ran_failed(
+        self, tmp_path: Path
+    ) -> None:
+        """A test whose failure output mentions ModuleNotFoundError still ran."""
+        repo = _repo(tmp_path, test_files=("tests/test_widget.py",))
+        (repo / "widget.py").write_text("x = 1\n", encoding="utf-8")
+        pytest_output = (
+            "F                                                                        [100%]\n"
+            "=================================== FAILURES ===================================\n"
+            "E   ModuleNotFoundError: No module named 'missing_dep'\n"
+        )
+        runs = [
+            RawRun(exit_code=0, stdout="Success: no issues", duration_s=0.01),
+            RawRun(exit_code=0, stdout="All checks passed!", duration_s=0.01),
+            RawRun(exit_code=1, stdout=pytest_output, stderr="", duration_s=0.01),
+        ]
+        evidence, _sandbox, _factory = _collect(repo, ("widget.py",), runs=runs)
+        assert evidence.results[-1].outcome == "ran_failed"
+
+    def test_repro_import_traceback_is_ran_failed(self, tmp_path: Path) -> None:
+        """A reproduction that fails with an import traceback is a verdict."""
+        config = VerifierConfig(
+            commands=(
+                TrustedCommand(
+                    kind="repro",
+                    argv=("/usr/bin/python3", "-c", "import missing"),
+                ),
+            )
+        )
+        raw = RawRun(
+            exit_code=1,
+            stdout="",
+            stderr=(
+                "Traceback (most recent call last):\n"
+                '  File "repro.py", line 1, in <module>\n'
+                "ModuleNotFoundError: No module named 'missing'\n"
+            ),
+            duration_s=0.1,
+        )
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), config=config, runs=[raw])
+        assert evidence.results[0].outcome == "ran_failed"
+
+    def test_repro_non_zero_exit_other_than_one_is_ran_failed(self, tmp_path: Path) -> None:
+        """A trusted reproduction may use any non-zero exit to signal the defect."""
+        config = VerifierConfig(
+            commands=(
+                TrustedCommand(
+                    kind="repro",
+                    argv=("/usr/bin/python3", "-c", "raise SystemExit(2)"),
+                ),
+            )
+        )
+        raw = RawRun(exit_code=2, stdout="reproduced", stderr="", duration_s=0.1)
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), config=config, runs=[raw])
+        assert evidence.results[0].outcome == "ran_failed"
+
+    def test_repro_with_multiple_files_only_backs_mentioned_file(self) -> None:
+        """One repro failure over a multi-file PR must not claim every file."""
+        record = CommandEvidence(
+            ref="r",
+            kind="repro",
+            argv=("python", "repro.py"),
+            command="python repro.py",
+            outcome="ran_failed",
+            exit_code=1,
+            stdout="a.py:1: AssertionError",
+            duration_s=0.1,
+            files=("a.py", "b.py"),
+        )
+        evidence = Evidence(results=(record,), status="ran_failed")
+        findings = [
+            _FINDING.model_copy(update={"file": "a.py"}),
+            _FINDING.model_copy(update={"file": "b.py"}),
+        ]
+        annotated = annotate_findings(findings, evidence)
+        assert annotated[0].evidence_kind == "repro"
+        assert annotated[1].evidence_kind == "static"
+        assert annotated[1].confidence == _FINDING.confidence
+
+    def test_full_suite_failure_does_not_back_unrelated_findings(self, tmp_path: Path) -> None:
+        """A full-suite failure has no per-file scope, so it backs no finding."""
+        repo = _repo(tmp_path, test_files=("tests/test_widget.py",))
+        (repo / "widget.py").write_text("x = 1\n", encoding="utf-8")
+        runs = [
+            RawRun(exit_code=0, stdout="Success: no issues", duration_s=0.01),
+            RawRun(exit_code=0, stdout="All checks passed!", duration_s=0.01),
+            RawRun(exit_code=1, stdout="FAILED tests/test_widget.py", duration_s=0.01),
+        ]
+        evidence, _sandbox, _factory = _collect(
+            repo, ("widget.py",), runs=runs, config=VerifierConfig(full_suite=True)
+        )
+        assert evidence.status == "ran_failed"
+        finding = _FINDING.model_copy(update={"file": "widget.py"})
+        annotated = annotate_findings([finding], evidence)[0]
+        assert annotated.evidence_kind == "static"
+        assert annotated.confidence == finding.confidence
+
+    def test_apply_evidence_none_resets_stale_verifier_fields(self) -> None:
+        """A stale result must not keep an execution-backed claim when evidence is None."""
+        stale_finding = _FINDING.model_copy(
+            update={
+                "evidence_kind": "test",
+                "repro_command": "pytest tests/test_a.py",
+                "evidence_ref": "stale",
+            }
+        )
+        stale = ReviewResult(
+            findings=[stale_finding],
+            summary="s",
+            verifier_status="ran_clean",
+            verifier_note="stale note",
+        )
+        reset = apply_evidence(stale, None)
+        assert reset.verifier_status == "off"
+        assert reset.verifier_note is None
+        assert reset.findings[0].evidence_kind is None
+        assert reset.findings[0].repro_command is None
+        assert reset.findings[0].evidence_ref is None
+
+    def test_env_timeout_rejects_infinity_and_malformed_repro_is_refused(self) -> None:
+        """Non-finite timeout and malformed repro cannot silently disable the budget."""
+        config = verifier_config_from_env({TIMEOUT_FLAG: "inf"})
+        assert config.timeout_s == float(EVIDENCE_TIMEOUT_S)
+        with pytest.raises(ValueError, match=REPRO_COMMAND_FLAG):
+            verifier_config_from_env({REPRO_COMMAND_FLAG: ".venv/bin/python 'unterminated"})
+
+    def test_default_commands_isolate_trusted_checkers_from_pr_modules(
+        self, tmp_path: Path
+    ) -> None:
+        """-I and pytest's pythonpath option keep /work/pytest.py from shadowing."""
+        repo = _repo(tmp_path, test_files=("tests/test_widget.py",))
+        (repo / "widget.py").write_text("x = 1\n", encoding="utf-8")
+        clean = RawRun(exit_code=0, stdout="ok", duration_s=0.01)
+        evidence, sandbox, _factory = _collect(repo, ("widget.py",), runs=[clean, clean, clean])
+        assert evidence.status == "ran_clean"
+        assert all("-I" in call and "-B" in call for call in sandbox.calls)
+        test_call = next(call for call in sandbox.calls if "pytest" in call)
+        index = test_call.index("-o")
+        assert test_call[index + 1] == "pythonpath=/work/src /work"
+
+    def test_evidence_for_context_is_absence_when_flag_on_and_collector_is_bad(self) -> None:
+        """An enabled verifier never collapses to None/off because the collector is wrong."""
+        evidence = asyncio.run(evidence_for_context(object(), {EVIDENCE_FLAG: "1"}))
+        assert evidence is not None
+        assert evidence.status == "could_not_run"
+
+    def test_repro_toolchain_exit_is_could_not_run(self, tmp_path: Path) -> None:
+        """Permission/signal-style exits are toolchain absence, not a repro verdict."""
+        config = VerifierConfig(
+            commands=(
+                TrustedCommand(
+                    kind="repro",
+                    argv=("/usr/bin/python3", "-c", "raise SystemExit(2)"),
+                ),
+            )
+        )
+        raw = RawRun(exit_code=126, stdout="", stderr="Permission denied", duration_s=0.1)
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), config=config, runs=[raw])
+        assert evidence.results[0].outcome == "could_not_run"
+
+    def test_targeted_tests_helper_is_not_classified_as_a_test(self) -> None:
+        """A production module under src/ must not match the test-file pattern."""
+        assert is_test_path("src/cgis/query/targeted_tests.py") is False
+
+    def test_absolute_work_path_matches_and_other_path_suffix_does_not(self) -> None:
+        """A diagnostic under /work/a.py matches a.py; /other/a.py does not."""
+        record = CommandEvidence(
+            ref="r",
+            kind="typecheck",
+            argv=("pyrefly",),
+            command="pyrefly check -- /work/a.py",
+            outcome="ran_failed",
+            exit_code=1,
+            stdout="/work/a.py:1: error: Incompatible types",
+            duration_s=0.1,
+            files=("a.py",),
+        )
+        evidence = Evidence(results=(record,), status="ran_failed")
+        assert annotate_findings([_FINDING], evidence)[0].evidence_kind == "typecheck"
+        other = record.model_copy(update={"stdout": "/other/a.py:1: error: Incompatible types"})
+        assert (
+            annotate_findings([_FINDING], Evidence(results=(other,), status="ran_failed"))[
+                0
+            ].evidence_kind
+            == "static"
+        )

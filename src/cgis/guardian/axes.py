@@ -95,10 +95,14 @@ async def run_axis_review(
         summaries.append(f"- [{axis}]: {result.summary}")
 
     if failed == len(axes):
-        return ReviewResult(
-            findings=[],
-            summary="Every axis pass failed; no review produced.",
-            parse_failed=True,
+        evidence = await evidence_for_context(collector, os.environ)
+        return apply_evidence(
+            ReviewResult(
+                findings=[],
+                summary="Every axis pass failed; no review produced.",
+                parse_failed=True,
+            ),
+            evidence,
         )
 
     merged = ReviewResult(

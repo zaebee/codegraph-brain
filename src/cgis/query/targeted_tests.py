@@ -33,17 +33,35 @@ def _graph_paths_for_changed(changed: Sequence[str], root: str) -> set[str]:
     return names
 
 
+def _known_repo_path(path: str, source_root: str, known: set[str]) -> str:
+    """The repository spelling of a graph node path among `known` candidates.
+
+    A graph may have been ingested from the repository root or from
+    `source_root`; trying both spellings keeps test selection correct in either
+    layout, including test files that live outside `source_root`.
+    """
+    mapped = _graph_to_repo_path(path, source_root)
+    for candidate in (mapped, path):
+        if candidate in known:
+            return candidate
+    return mapped
+
+
 def _edge_test_node(edge: Edge, changed_ids: set[str], by_id: dict[str, Node]) -> Node | None:
-    """Return the test node on an edge touching a changed node, if any."""
-    if edge.source in changed_ids:
-        other = by_id.get(edge.target)
-    elif edge.target in changed_ids:
-        other = by_id.get(edge.source)
-    else:
-        return None
-    if other is None or not other.is_test:
-        return None
-    return other
+    """Return a test node on an edge touching a changed node, if any.
+
+    Both endpoints are inspected, so an edge whose two ends are changed (the
+    usual "source + its test" PR) still yields its test node.
+    """
+    for test_id, other_id in ((edge.source, edge.target), (edge.target, edge.source)):
+        node = by_id.get(test_id)
+        if (
+            node is not None
+            and node.is_test
+            and (other_id in changed_ids or test_id in changed_ids)
+        ):
+            return node
+    return None
 
 
 def _edge_changed_nodes(edge: Edge, changed_ids: set[str], by_id: dict[str, Node]) -> list[Node]:
@@ -59,6 +77,7 @@ def _graph_linked_edges(
     nodes: list[Node],
     edges: list[Edge],
     changed_graph_names: set[str],
+    changed_files: set[str],
     source_root: str,
     discovered_tests: set[str],
 ) -> dict[str, set[str]]:
@@ -72,12 +91,12 @@ def _graph_linked_edges(
         test_node = _edge_test_node(edge, changed_ids, by_id)
         if test_node is None:
             continue
-        test_path = _graph_to_repo_path(test_node.file_path, source_root)
+        test_path = _known_repo_path(test_node.file_path, source_root, discovered_tests)
         if test_path not in discovered_tests:
             continue
         for node in _edge_changed_nodes(edge, changed_ids, by_id):
             linked.setdefault(test_path, set()).add(
-                _graph_to_repo_path(node.file_path, source_root)
+                _known_repo_path(node.file_path, source_root, changed_files)
             )
     return linked
 
@@ -105,4 +124,11 @@ def graph_test_links(
     except Exception:
         log.warning("Test selection could not read graph DB; falling back.", exc_info=True)
         return None
-    return _graph_linked_edges(nodes, edges, changed_graph_names, source_root, discovered_tests)
+    return _graph_linked_edges(
+        nodes,
+        edges,
+        changed_graph_names,
+        set(changed),
+        source_root,
+        discovered_tests,
+    )

@@ -25,6 +25,7 @@ exited zero; `ran_failed` means it ran and reported findings. `could_not_run`,
 
 import asyncio
 import hashlib
+import math
 import os
 import re
 import shlex
@@ -52,7 +53,7 @@ from cgis.guardian.sandbox import (
     SandboxLimits,
     open_sandbox,
 )
-from cgis.query.test_selection import graph_test_links
+from cgis.query.targeted_tests import graph_test_links
 
 if TYPE_CHECKING:  # pragma: no cover
     from cgis.guardian.collector import SourceCollector
@@ -107,12 +108,22 @@ _FILES_PLACEHOLDER = "{files}"
 _TESTS_PLACEHOLDER = "{tests}"
 #: Bound on reading a fallback test file; the scan is a heuristic, not a parser.
 _MAX_TEST_READ_BYTES = 262_144
+#: Bound on the whole name/import scan (before the sandbox starts, so no
+#: sandbox timeout covers it). A repository larger than this is scanned only up
+#: to the budget, with a warning rather than unbounded host I/O.
+_MAX_NAME_SCAN_BYTES = 64 * 1024 * 1024
 #: Output signatures of a test runner/reproduction that never started (missing
 #: module, bad invocation) rather than a test that ran and failed.
 _STARTUP_FAILURE = re.compile(
     r"(?i)(?:No module named\b|ModuleNotFoundError|can't open file|"
     r"unrecognized arguments|usage: pytest|pytest: error:|error: file or directory not found)"
 )
+#: A pytest banner proves the runner started. Once one is present, a startup
+#: signature anywhere in the output is test output, not a failed launch.
+_PYTEST_RAN = re.compile(
+    r"(?m)^=+\s+(?:test session starts|FAILURES|ERRORS|short test summary info)\s+=+$"
+)
+_TRACEBACK_HEADER = "Traceback (most recent call last):"
 
 
 class EnvironmentIdentity(BaseModel, frozen=True):
@@ -397,14 +408,35 @@ def _discover_test_files(project_root: Path) -> list[str]:
     return sorted(found)
 
 
+def _module_stem(path: str) -> str:
+    """Searchable module stem; a package's ``__init__.py`` names its package."""
+    stem = Path(path).stem
+    return Path(path).parent.name if stem == "__init__" else stem
+
+
 def _module_terms(path: str, source_root: str) -> set[str]:
     """Searchable stem and dotted module names for one changed file."""
-    stem = Path(path).stem
+    stem = _module_stem(path)
     dotted = path[: -len(".py")] if path.endswith(".py") else path
     if source_root and dotted.startswith(f"{source_root}/"):
         dotted = dotted[len(source_root) + 1 :]
+    if dotted.endswith(".__init__"):
+        dotted = dotted[: -len(".__init__")]
     dotted = dotted.replace("/", ".")
     return {term for term in (stem, dotted) if len(term) >= 3 and term != "__init__"}
+
+
+def _stem_tokens(stem: str) -> set[str]:
+    """Searchable stem tokens, ignoring pytest's own prefixes.
+
+    Tokens are compared whole, not as substrings, so a short name like ``a``
+    matches ``test_a`` but not ``test_alpha`` or ``test_data``.
+    """
+    return {
+        token
+        for token in re.split(r"[^a-z0-9]+", stem.lower())
+        if token and token not in {"test", "tests"}
+    }
 
 
 def _changed_terms(changed: list[str], source_root: str) -> dict[str, set[str]]:
@@ -414,10 +446,12 @@ def _changed_terms(changed: list[str], source_root: str) -> dict[str, set[str]]:
 
 
 def _test_matches_changed(test_file: str, changed_path: str, terms: set[str], text: str) -> bool:
-    """Whether a test file's name or imports mention one changed module."""
-    changed_stem = Path(changed_path).stem
-    test_stem = Path(test_file).stem
-    if changed_stem in test_stem or test_stem.removeprefix("test_") in changed_stem:
+    """Whether a test file's name or imports mention one changed module.
+
+    Name matching is token-based, not substring-based: a changed ``a.py`` must
+    not select ``test_alpha.py`` and ``test_a.py`` must not select ``data.py``.
+    """
+    if _stem_tokens(_module_stem(changed_path)) & _stem_tokens(Path(test_file).stem):
         return True
     return any(term in text and re.search(rf"\b{re.escape(term)}\b", text) for term in terms)
 
@@ -457,13 +491,20 @@ def _name_based_test_selection(
     if not terms:
         return {}
     linked: dict[str, set[str]] = {}
+    remaining = _MAX_NAME_SCAN_BYTES
     for test_file in discovered_tests:
+        if remaining <= 0:
+            log.warning(
+                "Name/import test-scan budget exhausted; remaining tests not scanned.",
+                budget_bytes=_MAX_NAME_SCAN_BYTES,
+            )
+            break
         if test_file in changed:
             linked.setdefault(test_file, set()).add(test_file)
-            continue
         text = _read_test_text(project_root, test_file)
         if text is None:
             continue
+        remaining -= len(text.encode("utf-8", "replace"))
         for changed_path, changed_terms in terms.items():
             if _test_matches_changed(test_file, changed_path, changed_terms, text):
                 linked.setdefault(test_file, set()).add(changed_path)
@@ -497,11 +538,13 @@ def _linked_tests(
     )
     if graph_linked:
         _merge_links(linked, graph_linked)
-    if not graph_linked and not changed_tests:
-        _merge_links(
-            linked,
-            _name_based_test_selection(project_root, changed, discovered, source_root=source_root),
-        )
+    # Always merge the name/import scan for non-test changed files: `_changed_terms`
+    # already excludes tests, so a changed test must not suppress tests linked to
+    # a changed source in the same PR.
+    _merge_links(
+        linked,
+        _name_based_test_selection(project_root, changed, discovered, source_root=source_root),
+    )
     return linked, bool(changed_tests), bool(graph_linked)
 
 
@@ -605,11 +648,14 @@ def _plan_explicit(
             argv = _expand_argv(command.argv, files, selection)
             if argv is None:
                 continue
-            scope = (
-                selection.covered_files
-                if command.kind == "test" and selection.covered_files
-                else tuple(files)
-            )
+            if command.kind == "test":
+                scope = (
+                    ()
+                    if tests.reason == "full-suite"
+                    else (selection.covered_files or tuple(files))
+                )
+            else:
+                scope = tuple(files)
             plans.append(_Plan(kind=command.kind, argv=argv, files=scope))
     if not plans:
         return [], "no verifier command applies to the changed files"
@@ -624,15 +670,37 @@ def _test_plans(
 ) -> list[_Plan]:
     """Build one test plan per attribution target (or one full-suite plan)."""
     if tests.reason == "full-suite":
+        # No concrete covered source: one failing test in a full run cannot be
+        # tied to every changed file, so it must not back per-file findings.
         return [
             _Plan(
                 kind="test",
-                argv=(config.python, "-m", "pytest", "-q"),
-                files=tests.covered_files or tuple(files),
+                argv=(
+                    config.python,
+                    "-I",
+                    "-B",
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "-o",
+                    "pythonpath=/work/src /work",
+                ),
+                files=(),
                 missing_reason=missing_reason,
             )
         ]
-    template = (config.python, "-m", "pytest", "-q", "--", _TESTS_PLACEHOLDER)
+    template = (
+        config.python,
+        "-I",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "pythonpath=/work/src /work",
+        "--",
+        _TESTS_PLACEHOLDER,
+    )
     plans: list[_Plan] = []
     for selection in _target_selections(tests):
         test_argv = _expand_argv(template, files, selection)
@@ -661,9 +729,9 @@ def _default_plans(
     checker_templates: tuple[tuple[CommandKind, tuple[str, ...]], ...] = (
         (
             "typecheck",
-            (config.python, "-m", "pyrefly", "check", "--", _FILES_PLACEHOLDER),
+            (config.python, "-I", "-B", "-m", "pyrefly", "check", "--", _FILES_PLACEHOLDER),
         ),
-        ("lint", (config.python, "-m", "ruff", "check", "--", _FILES_PLACEHOLDER)),
+        ("lint", (config.python, "-I", "-B", "-m", "ruff", "check", "--", _FILES_PLACEHOLDER)),
     )
     for kind, template in checker_templates:
         argv = _expand_argv(template, files, tests)
@@ -733,19 +801,38 @@ def aggregate_outcome(results: Sequence[CommandEvidence]) -> Outcome:
     return _aggregate_status(results)
 
 
-def _classify_exit_one(raw: RawRun, kind: CommandKind) -> tuple[Outcome, str | None]:
-    """Tell a checker's exit-1 diagnostics from an exit-1 startup failure."""
+def _looks_like_startup_failure(text: str) -> bool:
+    """Whether non-zero output looks like a runner that never started.
+
+    A pytest banner or a Python traceback proves code actually ran: a failing
+    test whose output mentions ``ModuleNotFoundError`` is a test failure, not a
+    missing runner. Otherwise only the leading unprefixed lines are inspected,
+    so a startup signature quoted deep in output cannot flip the verdict.
+    """
+    if _PYTEST_RAN.search(text) or _TRACEBACK_HEADER in text:
+        return False
+    lines = [line for line in text.splitlines() if line.strip()][:5]
+    return any(
+        not line[:1].isspace()
+        and not line.startswith(("E ", "=", "_"))
+        and _STARTUP_FAILURE.search(line) is not None
+        for line in lines
+    )
+
+
+def _classify_native_output(raw: RawRun, kind: CommandKind) -> tuple[Outcome, str | None]:
+    """Classify output of a command that ran and exited non-zero."""
     if kind in ("typecheck", "lint"):
         # Measured on pyrefly: a broken config and a vanished path exit 1 with
         # stderr-only text, while a real diagnostic goes to stdout.
         if raw.stdout.strip():
             return "ran_failed", None
-        return "could_not_run", "command exited 1 with no stdout (failed to run)"
-    if _STARTUP_FAILURE.search(f"{raw.stdout}\n{raw.stderr}"):
+        return "could_not_run", "command exited non-zero with no stdout (failed to run)"
+    if _looks_like_startup_failure(f"{raw.stdout}\n{raw.stderr}"):
         return "could_not_run", "test runner or reproduction failed to start"
     if raw.stdout.strip() or raw.stderr.strip():
         return "ran_failed", None
-    return "could_not_run", "command exited 1 with no output (failed to run)"
+    return "could_not_run", "command exited non-zero with no output (failed to run)"
 
 
 def _classify(raw: RawRun, kind: CommandKind) -> tuple[Outcome, str | None]:
@@ -761,10 +848,13 @@ def _classify(raw: RawRun, kind: CommandKind) -> tuple[Outcome, str | None]:
         return "could_not_run", raw.error or "command produced no exit code"
     if code == 0:
         return "ran_clean", None
-    if code == 1:
-        return _classify_exit_one(raw, kind)
     if code == 127:
         return "could_not_run", "executable not found"
+    if code == 1 or (kind == "repro" and 0 < code < 126):
+        # A trusted reproduction signals the defect with a non-zero exit; the
+        # startup check still keeps a runner that never began as absence, and
+        # 126/127 and signal-style codes stay toolchain failures.
+        return _classify_native_output(raw, kind)
     return "could_not_run", f"command could not run (exit code {code})"
 
 
@@ -1063,29 +1153,48 @@ def evidence_status_for(evidence: Evidence | None) -> VerifierStatus:
     return evidence.effective_status()
 
 
+def _output_mentions_file(result: CommandEvidence, file_path: str) -> bool:
+    """Whether a command's output names one complete repository-relative path.
+
+    The path may appear either bare or as ``/work/<path>`` (the sandbox root),
+    but never as a suffix of another path such as ``other/a.py``.
+    """
+    combined = f"{result.stdout}\n{result.stderr}"
+    path = re.escape(file_path)
+    pattern = rf"(?:(?<![\w./-])|(?<=/work/)){path}(?=:|\b)"
+    return re.search(pattern, combined) is not None
+
+
 def _output_mentions_finding(result: CommandEvidence, finding: Finding) -> bool:
     """Whether a checker's output names this complete finding path and line.
 
     A substring check matched `a.py` inside `extra.py` and `a.py:1` inside
     `a.py:10:5: F401`; match the complete path token and digits instead.
     """
+    if finding.line is None:
+        return _output_mentions_file(result, finding.file)
     combined = f"{result.stdout}\n{result.stderr}"
     path = re.escape(finding.file)
-    if finding.line is None:
-        pattern = rf"(?<![\w./-]){path}(?=:|\b)"
-    else:
-        pattern = rf"(?<![\w./-]){path}:{finding.line}(?!\d)"
+    pattern = rf"(?:(?<![\w./-])|(?<=/work/)){path}:{finding.line}(?!\d)"
     return re.search(pattern, combined) is not None
 
 
 def _result_priority(result: CommandEvidence, finding: Finding) -> int | None:
-    """Priority of a failed result as evidence for one finding (lower wins)."""
+    """Priority of a failed result as evidence for one finding (lower wins).
+
+    A repro only backs a finding on one of its changed files; when the repro
+    covers several changed files, the output must name that file so one file's
+    failure cannot claim every finding in the PR.
+    """
     if result.outcome != "ran_failed":
         return None
-    scope_match = not result.files or finding.file in result.files
-    if result.kind == "repro" and scope_match:
+    if (
+        result.kind == "repro"
+        and finding.file in result.files
+        and (len(result.files) == 1 or _output_mentions_file(result, finding.file))
+    ):
         return 0
-    if result.kind == "test" and scope_match:
+    if result.kind == "test" and finding.file in result.files:
         return 1
     if result.kind in ("typecheck", "lint") and _output_mentions_finding(result, finding):
         return 2
@@ -1137,9 +1246,29 @@ def annotate_findings(findings: Sequence[Finding], evidence: Evidence | None) ->
 
 
 def apply_evidence(result: ReviewResult, evidence: Evidence | None) -> ReviewResult:
-    """Return a ReviewResult carrying verifier status and evidence-backed findings."""
+    """Return a ReviewResult carrying verifier status and evidence-backed findings.
+
+    With no evidence (`None`) the verifier-owned fields are reset rather than
+    trusted from the input, so a stale result can never keep a claimed
+    execution status or evidence kind.
+    """
     if evidence is None:
-        return result
+        return result.model_copy(
+            update={
+                "findings": [
+                    finding.model_copy(
+                        update={
+                            "evidence_kind": None,
+                            "repro_command": None,
+                            "evidence_ref": None,
+                        }
+                    )
+                    for finding in result.findings
+                ],
+                "verifier_status": "off",
+                "verifier_note": None,
+            }
+        )
     status = evidence_status_for(evidence)
     note = evidence.reason if status in ("could_not_run", "timeout", "cancelled") else None
     return result.model_copy(
@@ -1160,21 +1289,26 @@ def _env_timeout(raw: str) -> float:
     except ValueError:
         log.warning("Invalid verifier timeout; using default.", value=raw)
         return float(EVIDENCE_TIMEOUT_S)
-    if parsed <= 0:
-        log.warning("Non-positive verifier timeout; using default.", value=raw)
+    if not math.isfinite(parsed) or parsed <= 0:
+        log.warning("Non-finite or non-positive verifier timeout; using default.", value=raw)
         return float(EVIDENCE_TIMEOUT_S)
     return parsed
 
 
 def _env_repro(raw: str) -> tuple[str, ...] | None:
-    """Parse the optional trusted reproduction command into argv."""
+    """Parse the optional trusted reproduction command into argv.
+
+    Malformed quoting is a configuration error, not a silent drop: silently
+    ignoring the repro would let a run report `ran_clean` while never running
+    the command the operator asked for.
+    """
     if not raw:
         return None
     try:
         argv = tuple(shlex.split(raw))
     except ValueError as exc:
-        log.warning("Invalid reproduction command ignored.", error=str(exc))
-        return None
+        _msg = f"invalid {REPRO_COMMAND_FLAG}: {exc}"
+        raise ValueError(_msg) from exc
     return argv or None
 
 
@@ -1185,7 +1319,7 @@ def verifier_config_from_env(env: Mapping[str, str]) -> VerifierConfig:
         timeout_s=timeout_s,
         full_suite=(env.get(FULL_SUITE_FLAG) or "").strip() == "1",
         repro_command=_env_repro((env.get(REPRO_COMMAND_FLAG) or "").strip()),
-        limits=SandboxLimits(timeout_s=timeout_s),
+        limits=SandboxLimits(timeout_s=timeout_s, cpu_s=max(1, math.ceil(timeout_s))),
     )
 
 
@@ -1255,6 +1389,10 @@ async def evidence_for_context(collector: object, env: Mapping[str, str]) -> Evi
     changed = getattr(source, "get_changed_source_files", None)
     if not isinstance(project_root, Path) or not callable(changed):
         log.warning("Evidence skipped: collector lacks source attributes.")
+        if (env.get(EVIDENCE_FLAG) or "").strip() == "1":
+            return _failure_evidence(
+                status="could_not_run", reason="collector lacks source attributes"
+            )
         return None
     source_collector = cast("SourceCollector", source)
     toolchain_root = getattr(source, "toolchain_root", None)
