@@ -129,7 +129,7 @@ def fs_total(path):
         return st.f_frsize * st.f_blocks
     except OSError:
         return -1
-fs_bytes = {p: fs_total(p) for p in ("/", "/tmp", "/home", "/work")}
+fs_bytes = {p: fs_total(p) for p in ("/", "/home", "/work")}
 sys.stdout.write("PROBE:" + json.dumps({
     "pid": os.getpid(),
     "uid": os.getuid(),
@@ -438,7 +438,6 @@ def _filesystems_bounded(report: Mapping[str, object], limits: SandboxLimits) ->
         _within_limit(raw.get(mount), limit)
         for mount, limit in (
             ("/", scratch_limit),
-            ("/tmp", scratch_limit),
             ("/home", scratch_limit),
             ("/work", work_limit),
         )
@@ -555,7 +554,6 @@ class NamespaceSandbox:
             python_root,
             cache,
             str(work_mb),
-            str(scratch_mb),
             str(scratch_mb),
             str(scratch_mb),
             workdir,
@@ -808,8 +806,7 @@ os.execvp(sys.argv[1], sys.argv[1:])
 _LAUNCHER = r"""#!/bin/sh
 set -eu
 root="$1"; work="$2"; venv="$3"; pyroot="$4"; cache="$5"
-work_mb="$6"; tmp_mb="$7"; home_mb="$8"; root_mb="$9"
-workdir="${10}"; shift 10
+work_mb="$6"; root_mb="$7"; home_mb="$8"; workdir="$9"; shift 9
 mount --make-rprivate /
 mount -t tmpfs -o size="${root_mb}m" tmpfs "$root"
 mkdir -p "$root/usr" "$root/bin" "$root/lib" "$root/etc" "$root/proc" "$root/dev" \
@@ -834,7 +831,6 @@ for d in null zero urandom random; do
     mount --bind "/dev/$d" "$root/dev/$d"
   fi
 done
-mount -t tmpfs -o size="${tmp_mb}m" tmpfs "$root/tmp"
 mount -t tmpfs -o size="${home_mb}m" tmpfs "$root/home"
 mkdir -p "$root/home/sandbox/tmp"
 mount -t tmpfs -o size="${work_mb}m" tmpfs "$root/work"

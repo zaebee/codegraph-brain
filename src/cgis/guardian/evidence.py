@@ -609,6 +609,39 @@ def _plan_explicit(
     return plans, None
 
 
+def _test_plans(
+    config: VerifierConfig,
+    files: list[str],
+    tests: TestSelection,
+    missing_reason: str | None,
+) -> list[_Plan]:
+    """Build one test plan per attribution target (or one full-suite plan)."""
+    if tests.reason == "full-suite":
+        return [
+            _Plan(
+                kind="test",
+                argv=(config.python, "-m", "pytest", "-q"),
+                files=tests.covered_files or tuple(files),
+                missing_reason=missing_reason,
+            )
+        ]
+    template = (config.python, "-m", "pytest", "-q", _TESTS_PLACEHOLDER)
+    plans: list[_Plan] = []
+    for selection in _target_selections(tests):
+        test_argv = _expand_argv(template, files, selection)
+        if test_argv is None:
+            continue
+        plans.append(
+            _Plan(
+                kind="test",
+                argv=test_argv,
+                files=selection.covered_files or tuple(files),
+                missing_reason=missing_reason,
+            )
+        )
+    return plans
+
+
 def _default_plans(
     config: VerifierConfig,
     files: list[str],
@@ -636,29 +669,7 @@ def _default_plans(
                     missing_reason=missing_reason,
                 )
             )
-    template = (config.python, "-m", "pytest", "-q", _TESTS_PLACEHOLDER)
-    if tests.reason == "full-suite":
-        plans.append(
-            _Plan(
-                kind="test",
-                argv=(config.python, "-m", "pytest", "-q"),
-                files=tests.covered_files or tuple(files),
-                missing_reason=missing_reason,
-            )
-        )
-    elif tests.targets or tests.files:
-        for selection in _target_selections(tests):
-            test_argv = _expand_argv(template, files, selection)
-            if test_argv is None:
-                continue
-            plans.append(
-                _Plan(
-                    kind="test",
-                    argv=test_argv,
-                    files=selection.covered_files or tuple(files),
-                    missing_reason=missing_reason,
-                )
-            )
+    plans.extend(_test_plans(config, files, tests, missing_reason))
     if config.repro_command is not None:
         repro_argv = _expand_argv(config.repro_command, files, tests)
         if repro_argv is not None:
