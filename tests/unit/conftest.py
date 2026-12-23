@@ -21,6 +21,9 @@ os.environ.pop("CGIS_MCP_TOOLS", None)
 # The data-key layer is opt-in; a developer's CGIS_DATA_KEYS=1 must not turn it on
 # for tests that assert the default.
 os.environ.pop("CGIS_DATA_KEYS", None)
+# The execution verifier is opt-in; a developer's GUARDIAN_EVIDENCE=1 must not
+# turn it on for tests that assert the default (or run a real sandbox).
+os.environ.pop("GUARDIAN_EVIDENCE", None)
 
 from cgis.core.models import Edge, EdgeType, Node, NodeType
 from cgis.guardian.martian import ReviewRecord

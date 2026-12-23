@@ -48,8 +48,8 @@ _KNOWN_FABRICATED = frozenset(
 #: `self._values.get` (twice), `self._reads.get` and `self._home.setdefault` in
 #: `languages/python/_values.HeldValues`: `dict` receivers, declined by D1.
 # Re-measured 2026-12-23 on the #786 execution-verifier branch (fresh
-# self-ingest, fixture's pipeline): main 969f566 held 82, and the branch adds
-# 12 `self.<attr>` calls in the new guard/collector/sandbox paths (94). Band
+# self-ingest, fixture's pipeline): main eb49ce7 held 92, and the branch adds
+# 2 `self.<attr>` calls in the new guard/collector/sandbox paths (94). Band
 # re-centred on the branch measurement; tolerance unchanged.
 _EXPECTED_PLACEHOLDERS = 94
 _TOLERANCE = 10

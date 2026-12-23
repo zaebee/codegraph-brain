@@ -77,14 +77,14 @@ def test_cgis_query_children_need_no_regrouping(
     Clustering every file, the tool says 'split' — but it says it about a package
     that is already five sub-packages and two modules, with each sub-package's
     `__init__` sitting beside its own files. Asked the question the verdict is
-    about, whether those seven children should be regrouped, the answer is no:
+    about, whether those eight children should be regrouped, the answer is no:
     measured Q ~0.20, under the 0.25 'leave' threshold.
     """
     store, _, _ = root_graph_data
     report = suggest_packages(store.db_path, prefix="cgis.query", with_calls=False)
     assert report.level == "children"
     members = sorted(f for c in report.communities for f in c.files)
-    # `test_selection` is the #786 guardian test-selection helper, added under
+    # `targeted_tests` is the #786 guardian test-selection helper, added under
     # cgis.query so Guardian does not take a forbidden edge to storage.
     assert members == [
         "analysis",
@@ -94,6 +94,6 @@ def test_cgis_query_children_need_no_regrouping(
         "engine",
         "fqn",
         "render",
-        "test_selection",
+        "targeted_tests",
     ]
     assert report.verdict == "leave"
