@@ -388,7 +388,7 @@ def test_the_review_step_passes_the_configured_runner_variables(
         "MISTRAL_API_KEY": "${{ secrets.MISTRAL_API_KEY }}",
         "GUARDIAN_PROVIDER": "${{ vars.GUARDIAN_PROVIDER }}",
         "GUARDIAN_MODEL": "${{ vars.GUARDIAN_MODEL }}",
-        "GUARDIAN_ANTHROPIC_EFFORT": "${{ vars.GUARDIAN_ANTHROPIC_EFFORT }}",
+        "GUARDIAN_OPENCODE_EFFORT": "${{ vars.GUARDIAN_OPENCODE_EFFORT }}",
         "GUARDIAN_FEATURES": "${{ vars.GUARDIAN_FEATURES }}",
         "GUARDIAN_SKEPTIC": "${{ vars.GUARDIAN_SKEPTIC }}",
         "GUARDIAN_SKEPTIC_MODEL": "${{ vars.GUARDIAN_SKEPTIC_MODEL }}",
