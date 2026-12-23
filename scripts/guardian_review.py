@@ -118,7 +118,8 @@ async def main() -> None:
         default=None,
         help=(
             "The checkout to review (default: this repository). guardian.yml passes the PR "
-            "checkout here, so the PR is read and parsed but none of its code runs (#730)."
+            "checkout here. Its code runs only inside the execution verifier's proven "
+            "sandbox when GUARDIAN_EVIDENCE=1; otherwise it is reviewed as data (#730)."
         ),
     )
     parser.add_argument(

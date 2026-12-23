@@ -35,7 +35,7 @@ from cgis.guardian.bench import (
 )
 from cgis.guardian.chunked import run_review_routed
 from cgis.guardian.collector import ContextCollector, parse_features
-from cgis.guardian.evidence import Evidence, collect_evidence
+from cgis.guardian.evidence import Evidence, apply_evidence, collect_evidence
 from cgis.guardian.findings import ReviewResult
 from cgis.guardian.providers.base import BaseProvider, ProviderUsage
 from cgis.guardian.review_fingerprint import (
@@ -216,18 +216,18 @@ async def _judge_recording(
     let the next caller do it again without saying so.
     """
     result = recording.result
-    if skeptic is None or not result.findings:
-        return result
-    judgements = await judge_all(skeptic[0], result.findings, recording.diff, evidence=evidence)
-    judged = sum(1 for j in judgements if j is not None)
-    return result.model_copy(
-        update={
-            "findings": apply_judgements(result.findings, judgements),
-            "skeptic_status": skeptic_status_for(judged, len(judgements)),
-            "skeptic_judged": judged,
-            "skeptic_total": len(judgements),
-        }
-    )
+    if skeptic is not None and result.findings:
+        judgements = await judge_all(skeptic[0], result.findings, recording.diff, evidence=evidence)
+        judged = sum(1 for j in judgements if j is not None)
+        result = result.model_copy(
+            update={
+                "findings": apply_judgements(result.findings, judgements),
+                "skeptic_status": skeptic_status_for(judged, len(judgements)),
+                "skeptic_judged": judged,
+                "skeptic_total": len(judgements),
+            }
+        )
+    return apply_evidence(result, evidence)
 
 
 def _measured_fingerprint(finder_provider: str, skeptic_provider: str | None) -> str | None:

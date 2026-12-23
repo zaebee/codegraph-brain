@@ -16,12 +16,12 @@ reviewer.
 
 ```text
 finder (LLM, recall-first)
-  → skeptic (LLM, precision; sees verifier evidence)
   → execution verifier (no credentials, proven isolation)
        - typecheck / lint
        - targeted tests (changed files/import graph first)
        - opt-in full suite under a hard budget
        - allowlisted reproduction command
+  → skeptic (LLM, precision; sees verifier evidence)
   → findings with evidence_kind, repro_command, evidence_ref
 ```
 
@@ -38,22 +38,22 @@ What the boundary does enforce (`src/cgis/guardian/sandbox.py`):
 
 | property | implementation |
 |---|---|
-| namespaces | Linux `unshare --user --map-root-user --mount --net --pid --fork --kill-child` |
+| namespaces | Linux `unshare --user --map-root-user --mount --net --ipc --pid --fork --kill-child` |
 | filesystem | chroot over a tmpfs root; system trees mounted read-only; only a disposable copy of the repository at `/work`; host home hidden; fresh `/tmp`, `/proc` |
 | credentials | environment built from scratch (`env -i`), never inherited; no GitHub token, provider key, DSH token or host home |
-| toolchain trust | `.venv` is mounted only from an explicitly trusted `toolchain_root`, must resolve inside that root, and its interpreter symlink must resolve to system Python (already mounted) or the fixed uv Python tree; any other target is refused instead of bound. Reviewed checkouts' own `.venv` is never a host mount by default |
+| toolchain trust | `.venv` is excluded from the disposable copy and mounted read-only only from an explicitly trusted `toolchain_root`; it must resolve inside that root. Its interpreter symlink must resolve to system Python (already mounted), the fixed uv Python tree, the interpreter Guardian runs under, or stay inside that trusted `.venv`; any other target is refused instead of bound. Reviewed checkouts' own `.venv` is never a host mount by default |
 | probe isolation | the probe runs `/usr/bin/python3 -I -S` from outside the cwd on the sys.path, so reviewed `sitecustomize`/`json`/`socket`/`resource` modules cannot run or forge the proof |
 | privileges | launcher chroots then drops all capabilities with `setpriv --no-new-privs --securebits=+noroot --bounding-set=-all --inh-caps=-all --ambient-caps=-all` before reviewed code runs; it cannot remount the read-only toolchain or regain caps |
 | network | new network namespace, no routes/interfaces; only a read-only package cache mount is available |
-| CPU / memory / disk / processes | `RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE` applied before `unshare`, and `RLIMIT_NPROC` applied inside the user namespace via `prlimit` before the command; workspace is a size-bounded tmpfs (`disk_mb`, default 1024 MiB) copied from the disposable copy; `/` (including `/tmp`) and `/home` are bounded tmpfs mounts (`min(disk_mb, 64)` MiB each); workspace copy bounded by `max_workspace_bytes`; a refused copy removes its temp dir. Because `RLIMIT_AS` is per-process, the host-side collector also monitors the whole descendant tree's RSS and process count and kills it on an aggregate memory (`memory_mb`) or process (`max_processes`) violation. |
+| CPU / memory / disk / processes | `RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE` applied before `unshare`, and `RLIMIT_NPROC` applied inside the user namespace via `prlimit` before the command; workspace is a size-bounded tmpfs (`disk_mb`, default 1024 MiB) copied from the disposable copy; `/` (including `/tmp`) and `/home` are bounded tmpfs mounts (`min(disk_mb, 64)` MiB each); workspace copy bounded by `max_workspace_bytes`; a refused initial copy removes its temp dir. Because `RLIMIT_AS` is per-process, the host-side collector also monitors the whole descendant tree's RSS and process count and kills it on an aggregate memory (`memory_mb`) or process (`max_processes`) violation. |
 | wall clock | one shared timeout budget across all commands, cancellation kills the process group |
 | output | capped per stream (drained, not left to deadlock); truncation is marked |
 | probe integrity | probe files are created exclusively with `O_NOFOLLOW` after unlinking any PR-planted entry; a symlink in the checkout cannot redirect them to a host file |
-| proof | `NamespaceSandbox.prove()` runs a probe *inside* the sandbox and only proceeds when every check passes |
+| proof | `NamespaceSandbox.prove()` runs a probe *inside* the sandbox and only proceeds when every check passes; the uid map must map namespace uid 0 to a non-zero host uid, so running Guardian as host root fails closed |
 
 The probe records an **environment identity** (backend, kernel, machine,
 limits, sandbox python, uid map, passed checks) on every evidence run that
-reaches the sandbox. The proof checks: fresh PID namespace, uid map present, host-home marker invisible,
+reaches the sandbox. The proof checks: fresh PID namespace, uid map maps namespace uid 0 to a non-zero host uid, host-home marker invisible,
 host temp marker invisible, no network route/connection, workspace writable
 only as a disposable copy and host project unmodified, environment key set equal
 to the allowlist, CPU/memory/disk limits active, process limit active
@@ -72,21 +72,28 @@ boundary: see the warning above.
   output. `GUARDIAN_VERIFIER_REPRO_COMMAND` is parsed with `shlex.split`, and
   every command's `argv[0]` is checked against `allowed_executables` when the
   `VerifierConfig` is constructed.
-- **Default commands** (Python): `.venv/bin/python -m pyrefly check -- <files>`,
-  `.venv/bin/python -m ruff check -- <files>`, and a targeted
-  `.venv/bin/python -m pytest -q -- <tests>` when tests are selected. A missing
-  toolchain is `could_not_run`, not clean.
+- **Default commands** (Python, run with `-I -B` so PR modules cannot shadow the
+  trusted checkers): `.venv/bin/python -I -B -m pyrefly check -- <files>`,
+  `.venv/bin/python -I -B -m ruff check -- <files>`, and a targeted
+  `.venv/bin/python -I -B -m pytest -q -o "pythonpath=/work/src /work" -- <tests>`
+  when tests are selected. The trusted `toolchain_root` is required for these
+  defaults; without it every command is `could_not_run` ("toolchain missing"), not
+  clean.
 - **Test selection follows changed files/import graph first**: changed test
-  files, then graph edges (when `graph.db` is passed) from test nodes to changed
-  nodes, then a bounded name/import scan. Selection is capped
-  (`max_test_files`, default 25).
+  files, graph edges (when `graph.db` is passed) from test nodes to changed
+  nodes, and a bounded name/import scan (per-file and total read budget) for changed non-test files. A changed
+  test file does not suppress the scan, and a graph edge whose two endpoints are
+  both changed still links the test. Selection is capped (`max_test_files`,
+  default 25); a full-suite failure has no per-file scope and does not back
+  individual findings.
 - **Full suite is opt-in** (`GUARDIAN_VERIFIER_FULL_SUITE=1` /
   `VerifierConfig.full_suite=True`) and runs inside the same shared hard
   timeout budget; it is never the default.
-- **No package installation from an untrusted lockfile**: the default verifier
-  uses an existing `.venv` inside the workspace copy and has no network. A
-  trusted config may name an allowlisted `uv` command explicitly, but the
-  sandbox policy has no network and no write access to the interpreter mount.
+- **No package installation from an untrusted lockfile**: `.venv` is not copied
+  from the reviewed checkout; it is mounted read-only from the trusted
+  `toolchain_root`, and the sandbox has no network. A trusted config may name an
+  allowlisted `uv` command explicitly, but the sandbox policy has no network and
+  no write access to the interpreter mount.
 - **Paths are confined**: changed paths resolving outside the repo, or with any
   component starting `-`, are dropped; `--` terminates option parsing.
 - **Model calls stay outside the verifier**: no provider SDK/client is imported
@@ -106,14 +113,15 @@ The finder/recording loaders reset them, so only the sandboxed verifier can
 claim an execution-backed kind. `annotate_findings` uses priority
 `repro > test > typecheck/lint > static`:
 
-- Only a command with outcome `ran_failed` backs a finding. A test/
-  reproduction exit-1 with a runner startup failure signature (missing module,
-  bad invocation) is `could_not_run`, never test-backed evidence.
+- Only a command with outcome `ran_failed` backs a finding. A test or
+  reproduction that exits non-zero with a runner startup failure signature
+  (missing module, bad invocation) is `could_not_run`, never test-backed evidence.
 - A failing targeted test or successful reproduction (non-zero reproduction
   exit) sets `evidence_kind` to `test`/`repro`, records the exact command in
   `repro_command`, links `evidence_ref` to the command record's deterministic
   reference, and raises confidence by `EVIDENCE_CONFIDENCE_BONUS` (15, capped at
-  100).
+  100). A reproduction over several changed files only backs findings whose file
+  its output names.
 - Typecheck/lint output backs a finding only when its diagnostics name that
   finding's file (and line if present); no confidence boost is applied.
 - `ran_clean`, `could_not_run`, `timeout` and `cancelled` never back a finding;
@@ -128,8 +136,9 @@ outcome rules and that flaky/environment failures must not refute a finding.
 
 `Outcome = Literal["ran_clean", "ran_failed", "could_not_run", "timeout", "cancelled"]`.
 Every `CommandEvidence` records command/argv, kind, outcome, exit code,
-stdout/stderr (capped), duration, truncation flag, reason, covered files,
-environment identity and `ref`. Aggregate precedence is
+stdout/stderr (capped), duration, truncation flag, reason, covered files and
+`ref`; the run's `Evidence.environment` carries the environment identity.
+Aggregate precedence is
 `cancelled > timeout > could_not_run > ran_failed > ran_clean`.
 
 - `ran_clean` is the only outcome meaning every scheduled command ran and
@@ -152,11 +161,11 @@ export GUARDIAN_VERIFIER_REPRO_COMMAND=".venv/bin/python repro.py"
 ```
 
 In Python, callers/tests may pass `VerifierConfig` (`commands`, `repro_command`,
-`limits`, `allowed_executables`) to `collect_evidence`, and optionally
-`toolchain_root` to mount a trusted checkout's `.venv` read-only. The review
-script passes its own tooling checkout as `toolchain_root`, so a foreign PR
-checkout without a `.venv` can still be checked with trusted `pyrefly`/`ruff`/
-`pytest` inside the sandbox (PR code is executed only there). `guardian_review.py
+`limits`, `allowed_executables`) to `collect_evidence`, and `toolchain_root` to
+mount a trusted checkout's `.venv` read-only; the default Python commands require
+it. The review script passes its own tooling checkout as `toolchain_root`, so a
+foreign PR checkout without a `.venv` can still be checked with trusted
+`pyrefly`/`ruff`/`pytest` inside the sandbox (PR code is executed only there). `guardian_review.py
 --repo-root` now allows `GUARDIAN_EVIDENCE=1` because the sandbox is the
 boundary (when isolation cannot be proven, the review continues with
 `could_not_run` and says so).

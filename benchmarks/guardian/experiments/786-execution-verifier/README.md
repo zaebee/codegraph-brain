@@ -26,9 +26,11 @@ uv run --frozen python scripts/guardian_verifier_bench.py \
 ```
 
 Recorded corpus: 118 scored rows over 6 fixtures, 760 ground-truth entries
-(fixtures pr-122 and pr-142 are docs-only and contribute `could_not_run` with no
-changed eligible file; pr-140 ran `typecheck` failed while lint and targeted
-tests ran clean; pr-141/143/144 ran all three scheduled commands clean).
+(fixtures pr-122 and pr-142 contribute `could_not_run` with no changed eligible
+`.py` file: pr-122 changes TypeScript/UI files and pr-142 changes docs only;
+pr-140 ran `typecheck` failed while lint and targeted tests ran clean;
+pr-141/143/144 ran typecheck, lint and every targeted pytest target clean, with
+the number of pytest targets varying by fixture).
 
 | arm | recall | precision | noise | matched |
 |---|---:|---:|---:|---:|
@@ -47,8 +49,9 @@ raises confidence for failing targeted tests/reproductions; it never drops a
 finding or changes a recorded skeptic verdict. The curated fixtures' recorded
 findings were mostly already filtered by the skeptic and were not backed by a
 failing targeted test at their reviewed heads (the historical PRs' own tests did
-not cover the defects). The one typecheck-backed finding is recorded in
-`offline-results.json`.
+not cover the defects). `offline-results.json` records aggregate evidence kinds
+(`static` 347, `typecheck` 1); it does not list the individual typecheck-backed
+finding, so that annotation is not inspectable from the committed artifact alone.
 
 Therefore this artifact measures evidence coverage and the deterministic
 re-scoring stage, **not** the LLM skeptic's response to execution evidence. A

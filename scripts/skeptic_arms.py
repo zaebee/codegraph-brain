@@ -162,7 +162,11 @@ def evidence_for_pr(truth: GroundTruth, diff: str, repo_root: Path) -> Evidence 
     nothing for it either.
     """
     with worktree_at(truth.head, repo_root) as tree:
-        return collect_evidence(tree, changed_files(diff), toolchain_root=repo_root)
+        evidence = collect_evidence(tree, changed_files(diff), toolchain_root=repo_root)
+    # collect_evidence never returns None: a run with no verdict is absence, not
+    # evidence. Normalise it back to None so the row's `evidence` flag and the
+    # skeptic prompt match the control arm, as the module docstring describes.
+    return evidence if evidence.has_verdict() else None
 
 
 async def judge_one(
