@@ -115,6 +115,14 @@ try:
     uid_map = open("/proc/self/uid_map", encoding="utf-8").read().strip()
 except OSError:
     uid_map = ""
+status = {}
+try:
+    for line in open("/proc/self/status", encoding="utf-8").read().splitlines():
+        key, _, value = line.partition(":")
+        if key.startswith(("Cap", "NoNewPrivs")):
+            status[key] = value.strip()
+except OSError:
+    pass
 sys.stdout.write("PROBE:" + json.dumps({
     "pid": os.getpid(),
     "uid": os.getuid(),
@@ -130,6 +138,12 @@ sys.stdout.write("PROBE:" + json.dumps({
     "as_rlimit": lim(resource.RLIMIT_AS),
     "fsize_rlimit": lim(resource.RLIMIT_FSIZE),
     "python_version": sys.version.split()[0],
+    "cap_inh": status.get("CapInh", "?"),
+    "cap_prm": status.get("CapPrm", "?"),
+    "cap_eff": status.get("CapEff", "?"),
+    "cap_bnd": status.get("CapBnd", "?"),
+    "cap_amb": status.get("CapAmb", "?"),
+    "no_new_privs": status.get("NoNewPrivs", "?"),
 }) + "\\n")
 """
 
@@ -378,6 +392,23 @@ def _collect_process(
     )
 
 
+def _write_trusted_file(path: Path, content: str) -> None:
+    """Create/replace a probe file without following symlinks from PR data.
+
+    The disposable workspace is a copy of a checkout whose author can commit
+    symlinks named `.guardian_probe.py` pointing at host files. Writing these
+    files before entering a namespace would otherwise follow such a link and
+    overwrite a host file. Remove any existing entry (a directory is refused),
+    then create exclusively with `O_NOFOLLOW`.
+    """
+    with contextlib.suppress(FileNotFoundError):
+        path.unlink()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    descriptor = os.open(path, flags, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(content)
+
+
 class NamespaceSandbox:
     """Linux namespace + chroot sandbox backed by `unshare` (stdlib only).
 
@@ -519,8 +550,8 @@ class NamespaceSandbox:
                 "workspace_marker": workspace_marker,
             }
             work, root = self._next_workspace()
-            (work / ".guardian_probe.json").write_text(json.dumps(probe_payload), encoding="utf-8")
-            (work / ".guardian_probe.py").write_text(_PROBE_SCRIPT, encoding="utf-8")
+            _write_trusted_file(work / ".guardian_probe.json", json.dumps(probe_payload))
+            _write_trusted_file(work / ".guardian_probe.py", _PROBE_SCRIPT)
             python = "/usr/bin/python3"
             raw = self._run_unshare(
                 work,
@@ -589,6 +620,11 @@ class NamespaceSandbox:
             "cpu_limit_active": 0 < int(report["cpu_rlimit"][0]) <= self.limits.cpu_s,
             "memory_limit_active": 0 < int(report["as_rlimit"][0]) <= memory_bytes,
             "disk_limit_active": 0 < int(report["fsize_rlimit"][0]) <= disk_bytes,
+            "capabilities_dropped": all(
+                str(report.get(key)) == "0000000000000000"
+                for key in ("cap_inh", "cap_prm", "cap_eff", "cap_bnd", "cap_amb")
+            ),
+            "no_new_privs": str(report.get("no_new_privs")) == "1",
         }
         passed = tuple(name for name, ok in checks.items() if ok)
         failed = [name for name, ok in checks.items() if not ok]
@@ -760,7 +796,10 @@ if [ -n "$cache" ] && [ -d "$cache" ]; then
   mount --bind "$cache" "$root/cache/uv"
   mount -o remount,ro,bind "$root/cache/uv"
 fi
-exec /usr/sbin/chroot "$root" /bin/sh -c '
+exec /usr/sbin/chroot "$root" /usr/bin/setpriv \
+  --no-new-privs --securebits=+noroot \
+  --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+  /bin/sh -c '
   cd "$1" || exit 1
   shift
   exec /usr/bin/env -i \

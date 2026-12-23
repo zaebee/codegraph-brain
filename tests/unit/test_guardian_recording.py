@@ -81,8 +81,19 @@ def test_loading_a_recording_strips_verifier_fields(tmp_path: Path) -> None:
             "evidence_ref": "ev-ref",
         }
     )
-    save_finder_recording(path, ReviewResult(findings=[annotated], summary="s"), "d")
+    save_finder_recording(
+        path,
+        ReviewResult(
+            findings=[annotated],
+            summary="s",
+            verifier_status="ran_clean",
+            verifier_note="fabricated",
+        ),
+        "d",
+    )
     loaded = load_finder_recording(path)
     assert loaded.result.findings[0].evidence_kind is None
     assert loaded.result.findings[0].repro_command is None
     assert loaded.result.findings[0].evidence_ref is None
+    assert loaded.result.verifier_status == "off"
+    assert loaded.result.verifier_note is None

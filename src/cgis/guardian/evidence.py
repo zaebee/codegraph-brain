@@ -105,6 +105,8 @@ DEFAULT_ALLOWED_EXECUTABLES: frozenset[str] = frozenset(
 _DEFAULT_PYTHON = ".venv/bin/python"
 _FILES_PLACEHOLDER = "{files}"
 _TESTS_PLACEHOLDER = "{tests}"
+#: Bound on reading a fallback test file; the scan is a heuristic, not a parser.
+_MAX_TEST_READ_BYTES = 262_144
 
 
 class EnvironmentIdentity(BaseModel, frozen=True):
@@ -405,6 +407,29 @@ def _test_matches_changed(test_file: str, changed_path: str, terms: set[str], te
     return any(term in text and re.search(rf"\b{re.escape(term)}\b", text) for term in terms)
 
 
+def _read_test_text(project_root: Path, test_file: str) -> str | None:
+    """Read a confined regular test file up to a bounded size, or None.
+
+    Test paths are discovered from the checkout, which the PR author controls:
+    a symlink to `/dev/zero` or a host file must not be read (and must not
+    happen before the sandbox limits apply). Resolve and confine first, require
+    a regular file, then read at most `_MAX_TEST_READ_BYTES` bytes.
+    """
+    try:
+        root = project_root.resolve()
+        path = (root / test_file).resolve()
+    except (OSError, RuntimeError):
+        return None
+    if not path.is_relative_to(root) or not path.is_file():
+        return None
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(_MAX_TEST_READ_BYTES)
+    except OSError:
+        return None
+    return data.decode("utf-8", errors="replace")
+
+
 def _name_based_test_selection(
     project_root: Path,
     changed: list[str],
@@ -421,9 +446,8 @@ def _name_based_test_selection(
         if test_file in changed:
             linked.setdefault(test_file, set()).add(test_file)
             continue
-        try:
-            text = (project_root / test_file).read_text(encoding="utf-8", errors="replace")[:262144]
-        except OSError:
+        text = _read_test_text(project_root, test_file)
+        if text is None:
             continue
         for changed_path, changed_terms in terms.items():
             if _test_matches_changed(test_file, changed_path, changed_terms, text):

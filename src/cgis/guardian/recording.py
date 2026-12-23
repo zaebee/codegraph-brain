@@ -86,6 +86,8 @@ def load_finder_recording(path: Path) -> FinderRecording:
             "skeptic_status": "off",
             "skeptic_judged": 0,
             "skeptic_total": 0,
+            "verifier_status": "off",
+            "verifier_note": None,
         }
     )
     return recording.model_copy(update={"result": clean})

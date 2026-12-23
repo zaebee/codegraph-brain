@@ -167,6 +167,61 @@ def test_toolchain_root_venv_is_mounted_read_only(tmp_path: Path) -> None:
 
 
 @requires_namespaces
+def test_probe_symlinks_in_a_checkout_cannot_overwrite_host_files(
+    tmp_path: Path, project: Path
+) -> None:
+    """PR-committed symlinks named like probe files must not follow to the host."""
+    victim = tmp_path / "victim.txt"
+    victim.write_text("original", encoding="utf-8")
+    (project / ".guardian_probe.py").symlink_to(victim)
+    (project / ".guardian_probe.json").symlink_to(victim)
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        proof = sandbox.prove()
+    assert proof.proven is True
+    assert victim.read_text(encoding="utf-8") == "original"
+
+
+@requires_namespaces
+def test_probe_refuses_a_directory_planted_as_a_probe_file(project: Path) -> None:
+    """A checkout directory with a probe file's name makes isolation unproven, not unsafe."""
+    (project / ".guardian_probe.py").mkdir()
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        proof = sandbox.prove()
+    assert proof.proven is False
+    assert "sandbox preparation failed" in (proof.reason or "")
+
+
+@requires_namespaces
+def test_reviewed_code_has_no_capabilities_and_cannot_remount_toolchain(project: Path) -> None:
+    """After the launcher, reviewed code runs with zero caps and no privilege regain."""
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    with NamespaceSandbox(project, _SMALL_LIMITS, toolchain_root=repo_root) as sandbox:
+        proof = sandbox.prove()
+        assert proof.proven is True
+        assert "capabilities_dropped" in proof.checks
+        assert "no_new_privs" in proof.checks
+        caps = sandbox.run(
+            [
+                "/usr/bin/python3",
+                "-c",
+                (
+                    "print([l.strip() for l in open('/proc/self/status') "
+                    "if l.startswith(('CapEff','CapBnd','NoNewPrivs'))])"
+                ),
+            ],
+            timeout_s=10,
+        )
+        remount = sandbox.run(["/usr/bin/mount", "-o", "remount,rw", "/work/.venv"], timeout_s=10)
+    assert caps.exit_code == 0
+    assert "CapEff" in caps.stdout
+    assert "CapBnd" in caps.stdout
+    assert "0000000000000000" in caps.stdout
+    assert "NoNewPrivs" in caps.stdout
+    assert remount.exit_code != 0
+    assert "permission denied" in remount.stderr.lower() or "superuser" in remount.stderr.lower()
+
+
+@requires_namespaces
 class TestRealCommandOutcomes:
     """A real failing test, clean run, timeout and cancellation behave distinctly."""
 

@@ -684,6 +684,27 @@ class TestTestSelection:
         assert full.files == ()
         assert full.covered_files == ("a.py",)
 
+    def test_fallback_never_reads_symlink_to_host_or_past_the_limit(self, tmp_path: Path) -> None:
+        """Test discovery from PR data is confined to regular files and bounded."""
+        repo = _repo(tmp_path, test_files=())
+        (repo / "src").mkdir()
+        (repo / "src" / "widget.py").write_text("x = 1\n", encoding="utf-8")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_zero.py").symlink_to("/dev/zero")
+        (repo / "tests" / "test_unrelated.py").write_text(
+            "x" * 300_000 + "\nimport widget\n", encoding="utf-8"
+        )
+        selection = select_tests(
+            repo,
+            ["src/widget.py"],
+            graph_db=None,
+            source_root="",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert selection.files == ()
+        assert selection.reason == "none"
+
     def test_graph_links_ignore_unrelated_edges_and_map_source_root(self, tmp_path: Path) -> None:
         """Only edges between a discovered test node and a changed node count."""
         repo = tmp_path

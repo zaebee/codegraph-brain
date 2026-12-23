@@ -55,6 +55,8 @@ def _sanitize_finder_result(result: ReviewResult) -> ReviewResult:
             "skeptic_status": "off",
             "skeptic_judged": 0,
             "skeptic_total": 0,
+            "verifier_status": "off",
+            "verifier_note": None,
         }
     )
 

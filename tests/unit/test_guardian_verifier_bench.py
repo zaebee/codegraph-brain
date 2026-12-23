@@ -248,7 +248,9 @@ def _write_fixture(directory: Path) -> None:
     (directory / "pr-900.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
 
 
-def test_run_benchmark_evaluates_fixtures_and_error_path(tmp_path: Path) -> None:
+def test_run_benchmark_evaluates_fixtures_and_error_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """run_benchmark records both evidence success and evidence failure."""
     fixtures = tmp_path / "fixtures"
     fixtures.mkdir()
@@ -264,27 +266,23 @@ def test_run_benchmark_evaluates_fixtures_and_error_path(tmp_path: Path) -> None
         _msg = "boom"
         raise RuntimeError(_msg)
 
-    old_collect = gvb.collect_fixture_evidence
-    gvb.collect_fixture_evidence = fake_collect  # type: ignore[assignment]
-    try:
-        payload = gvb.run_benchmark(
-            fixtures_dir=fixtures,
-            results_path=results,
-            repo_root=tmp_path,
-            selected_prs={900},
-            timeout_s=5.0,
-            max_test_files=2,
-        )
-        failed = gvb.run_benchmark(
-            fixtures_dir=fixtures,
-            results_path=results,
-            repo_root=tmp_path,
-            selected_prs=None,
-            timeout_s=5.0,
-            max_test_files=2,
-        )
-    finally:
-        gvb.collect_fixture_evidence = old_collect
+    monkeypatch.setattr(gvb, "collect_fixture_evidence", fake_collect)
+    payload = gvb.run_benchmark(
+        fixtures_dir=fixtures,
+        results_path=results,
+        repo_root=tmp_path,
+        selected_prs={900},
+        timeout_s=5.0,
+        max_test_files=2,
+    )
+    failed = gvb.run_benchmark(
+        fixtures_dir=fixtures,
+        results_path=results,
+        repo_root=tmp_path,
+        selected_prs=None,
+        timeout_s=5.0,
+        max_test_files=2,
+    )
     assert payload["summary"]["rows"] == 2  # type: ignore[index]
     assert len(payload["fixtures"]) == 1  # type: ignore[arg-type]
     assert failed["summary"]["rows"] == 2  # type: ignore[index]

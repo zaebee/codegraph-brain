@@ -41,10 +41,12 @@ What the boundary does enforce (`src/cgis/guardian/sandbox.py`):
 | namespaces | Linux `unshare --user --map-root-user --mount --net --pid --fork --kill-child` |
 | filesystem | chroot over a tmpfs root; system trees mounted read-only; only a disposable copy of the repository at `/work`; host home hidden; fresh `/tmp`, `/proc` |
 | credentials | environment built from scratch (`env -i`), never inherited; no GitHub token, provider key, DSH token or host home |
+| privileges | launcher chroots then drops all capabilities with `setpriv --no-new-privs --securebits=+noroot --bounding-set=-all --inh-caps=-all --ambient-caps=-all` before reviewed code runs; it cannot remount the read-only toolchain or regain caps |
 | network | new network namespace, no routes/interfaces; only a read-only package cache mount is available |
 | CPU / memory / disk | `RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE` applied before `unshare`; workspace copy bounded by `max_workspace_bytes` |
 | wall clock | one shared timeout budget across all commands, cancellation kills the process group |
 | output | capped per stream (drained, not left to deadlock); truncation is marked |
+| probe integrity | probe files are created exclusively with `O_NOFOLLOW` after unlinking any PR-planted entry; a symlink in the checkout cannot redirect them to a host file |
 | proof | `NamespaceSandbox.prove()` runs a probe *inside* the sandbox and only proceeds when every check passes |
 
 The probe records an **environment identity** (backend, kernel, machine,
@@ -52,8 +54,9 @@ limits, sandbox python, uid map, passed checks) on every evidence run that
 reaches the sandbox. The proof checks: fresh PID namespace, uid map present, host-home marker invisible,
 host temp marker invisible, no network route/connection, workspace writable
 only as a disposable copy and host project unmodified, environment key set equal
-to the allowlist, and CPU/memory/disk limits active. If any check fails,
-`collect_evidence` returns `could_not_run`; no command runs.
+to the allowlist, CPU/memory/disk limits active, all capability sets empty, and
+`NoNewPrivs` set. If any check fails, `collect_evidence` returns
+`could_not_run`; no command runs.
 
 `NamespaceSandbox` is only used after its proof, but it is **not** a C-3 host
 boundary: see the warning above.
