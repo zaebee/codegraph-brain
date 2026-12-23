@@ -5,7 +5,7 @@ import os
 from collections import Counter, deque
 from collections.abc import Callable, Iterable, Mapping
 
-from cgis.core.models import RAW_CLASS_PREFIX, Edge, EdgeType, Node, NodeNamespace
+from cgis.core.models import RAW_CLASS_PREFIX, Edge, EdgeType, Node, NodeNamespace, NodeType
 from cgis.core.resolution import AFTER_IMPORT_MAP
 from cgis.languages import dispatcher_for, rules_for, type_normalizers
 from cgis.resolver.indices import IndexBuilder, SymbolIndex
@@ -412,8 +412,10 @@ class SymbolResolver:
                 return None
 
         if file_path:
-            result = self._resolve_via_import_map(name, file_path) or _positioned(
-                self.index, AFTER_IMPORT_MAP, name, file_path
+            result = (
+                self._resolve_class_method_call(name, source_node, file_path)
+                or self._resolve_via_import_map(name, file_path)
+                or _positioned(self.index, AFTER_IMPORT_MAP, name, file_path)
             )
             if result:
                 return result
@@ -453,6 +455,36 @@ class SymbolResolver:
             if len(same_file) == 1:
                 return same_file[0]
         return None
+
+    def _resolve_class_method_call(
+        self, name: str, source_node: Node | None, file_path: str
+    ) -> str | None:
+        """Resolve `Class.method` through the class the name binds to, bases included.
+
+        The class is found as any name is: the file's import map first, then the
+        global symbol index with same-file preference. The method is then looked up
+        across the class's bases, so an inherited method resolves to its definer
+        (#632 gap 2, #703). A class the graph does not hold (a library's) is left to
+        the import map's boundary handling.
+        """
+        if "." not in name:
+            return None
+        rules = rules_for(file_path)
+        if rules is None or not rules.class_method_calls:
+            return None
+        owner, _, method = name.rpartition(".")
+        if not owner or not method:
+            return None
+        class_fqn = self._resolve_via_import_map(owner, file_path)
+        if class_fqn is None:
+            language = source_node.language if source_node is not None else None
+            class_fqn = self._resolve_via_global_symbols(owner, file_path, language)
+        if class_fqn is None:
+            return None
+        owner_node = self.index.nodes.get(class_fqn)
+        if owner_node is None or owner_node.type is not NodeType.CLASS:
+            return None
+        return _method_in_hierarchy(self.index, self.inheritance_tree, class_fqn, method)
 
     def _resolve_via_import_map(self, name: str, file_path: str) -> str | None:
         """Look up name in the file's import map (direct and module-prefixed calls)."""

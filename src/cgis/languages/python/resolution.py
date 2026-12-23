@@ -31,5 +31,8 @@ def annotated_alias(type_fqn: str, view: ResolutionView) -> str:
 
 
 RULES = ResolutionRules(
-    type_normalizers=(annotated_alias,), reconcile_import=reconcile_import, invokers=INVOKERS
+    type_normalizers=(annotated_alias,),
+    reconcile_import=reconcile_import,
+    invokers=INVOKERS,
+    class_method_calls=True,
 )
