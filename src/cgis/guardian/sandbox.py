@@ -404,6 +404,35 @@ def _resource_violation(root_pid: int, limits: SandboxLimits) -> str | None:
     return None
 
 
+def _wait_step(
+    proc: subprocess.Popen[bytes],
+    selector: selectors.BaseSelector,
+    buffers: dict[str, bytearray],
+    deadline: float,
+    cancel: threading.Event | None,
+    limit: int,
+    limits: SandboxLimits,
+) -> tuple[str | None, str | None, bool]:
+    """One polling iteration: stop state, resource violation, overflow flag."""
+    state = _stop_state(deadline, cancel)
+    if state is not None:
+        return state, None, False
+    violation = _resource_violation(proc.pid, limits)
+    if violation is not None:
+        return None, violation, False
+    if selector.get_map():
+        remaining = max(0.0, deadline - time.monotonic())
+        events = selector.select(timeout=min(0.05, remaining))
+        overflow = False
+        for key, _mask in events:
+            overflow = _drain_event(selector, buffers, limit, key) or overflow
+        return ("poll" if events else None), None, overflow
+    if proc.poll() is None:
+        time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+        return "sleep", None, False
+    return "exited", None, False
+
+
 def _pump_streams(
     proc: subprocess.Popen[bytes],
     selector: selectors.BaseSelector,
@@ -416,22 +445,15 @@ def _pump_streams(
     """Drain pipes and enforce time/cancel/process-tree limits until the child exits."""
     truncated = False
     while True:
-        state = _stop_state(deadline, cancel)
-        if state is not None:
-            return truncated, state == "timeout", state == "cancelled", None
-        violation = _resource_violation(proc.pid, limits)
+        state, violation, overflow = _wait_step(
+            proc, selector, buffers, deadline, cancel, limit, limits
+        )
+        truncated = truncated or overflow
         if violation is not None:
             return truncated, False, False, violation
-        if selector.get_map():
-            remaining = max(0.0, deadline - time.monotonic())
-            events = selector.select(timeout=min(0.05, remaining))
-            for key, _mask in events:
-                truncated = _drain_event(selector, buffers, limit, key) or truncated
-        elif proc.poll() is not None:
-            return truncated, False, False, None
-        else:
-            time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
-        if proc.poll() is not None and not selector.get_map():
+        if state in ("timeout", "cancelled"):
+            return truncated, state == "timeout", state == "cancelled", None
+        if state == "exited" or (proc.poll() is not None and not selector.get_map()):
             return truncated, False, False, None
 
 
