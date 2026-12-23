@@ -515,7 +515,8 @@ def select_tests(
     max_test_files: int,
 ) -> TestSelection:
     """Select targeted test files, full suite only when explicitly opted in."""
-    discovered = _discover_test_files(project_root)
+    changed = _files_inside(project_root, changed, (".py",))
+    discovered = _files_inside(project_root, _discover_test_files(project_root), (".py",))
     if full_suite:
         covered_full = tuple(f for f in changed if not is_test_path(f)) or tuple(changed)
         return TestSelection(files=(), covered_files=covered_full, reason="full-suite")
@@ -631,7 +632,7 @@ def _test_plans(
                 missing_reason=missing_reason,
             )
         ]
-    template = (config.python, "-m", "pytest", "-q", _TESTS_PLACEHOLDER)
+    template = (config.python, "-m", "pytest", "-q", "--", _TESTS_PLACEHOLDER)
     plans: list[_Plan] = []
     for selection in _target_selections(tests):
         test_argv = _expand_argv(template, files, selection)
@@ -1056,13 +1057,18 @@ def evidence_status_for(evidence: Evidence | None) -> VerifierStatus:
 
 
 def _output_mentions_finding(result: CommandEvidence, finding: Finding) -> bool:
-    """Whether a checker's output names this finding's file (and line if given)."""
+    """Whether a checker's output names this complete finding path and line.
+
+    A substring check matched `a.py` inside `extra.py` and `a.py:1` inside
+    `a.py:10:5: F401`; match the complete path token and digits instead.
+    """
     combined = f"{result.stdout}\n{result.stderr}"
-    if finding.file not in combined:
-        return False
+    path = re.escape(finding.file)
     if finding.line is None:
-        return True
-    return f"{finding.file}:{finding.line}" in combined
+        pattern = rf"(?<![\w./-]){path}(?=:|\b)"
+    else:
+        pattern = rf"(?<![\w./-]){path}:{finding.line}(?!\d)"
+    return re.search(pattern, combined) is not None
 
 
 def _result_priority(result: CommandEvidence, finding: Finding) -> int | None:

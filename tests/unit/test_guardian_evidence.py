@@ -719,6 +719,25 @@ class TestTestSelection:
         assert full.files == ()
         assert full.covered_files == ("a.py",)
 
+    def test_dashed_test_path_is_filtered_before_pytest(self, tmp_path: Path) -> None:
+        """A discovered test path beginning with `-` is dropped, not passed as an option."""
+        repo = tmp_path
+        (repo / "src").mkdir()
+        (repo / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+        dashed = repo / "--ignore=tests"
+        dashed.mkdir()
+        (dashed / "test_a.py").write_text("def test_a():\n    assert True\n", encoding="utf-8")
+        selection = select_tests(
+            repo,
+            ["src/a.py"],
+            graph_db=None,
+            source_root="",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert selection.files == ()
+        assert selection.reason == "none"
+
     def test_fallback_never_reads_symlink_to_host_or_past_the_limit(self, tmp_path: Path) -> None:
         """Test discovery from PR data is confined to regular files and bounded."""
         repo = _repo(tmp_path, test_files=())
@@ -876,8 +895,8 @@ class TestMultiSourceTestAttribution:
         assert evidence.status == "ran_failed"
         test_calls = [call for call in sandbox.calls if "pytest" in call]
         assert len(test_calls) == 2
-        assert test_calls[0][-1] == "tests/test_a.py"
-        assert test_calls[1][-1] == "tests/test_b.py"
+        assert test_calls[0][-2:] == ("--", "tests/test_a.py")
+        assert test_calls[1][-2:] == ("--", "tests/test_b.py")
         findings = [
             _FINDING.model_copy(update={"file": "a.py"}),
             _FINDING.model_copy(update={"file": "b.py"}),
@@ -933,6 +952,25 @@ class TestEvidenceGatedFindings:
         assert annotated[0].evidence_kind == "repro"
         assert annotated[0].repro_command == "python repro.py"
         assert annotated[0].evidence_ref == "repro-ref"
+
+    def test_typecheck_matches_complete_path_and_line_token(self) -> None:
+        """`a.py:10` must not back line 1, and `extra.py` must not back `a.py`."""
+        record = self._record(
+            kind="typecheck",
+            ref="tc-ref",
+            command="pyrefly check -- a.py",
+            stdout="a.py:10:5: F401 unused import",
+            files=("a.py",),
+        )
+        evidence = Evidence(results=(record,), status="ran_failed")
+        assert annotate_findings([_FINDING], evidence)[0].evidence_kind == "static"
+        line10 = _FINDING.model_copy(update={"line": 10})
+        matched = annotate_findings([line10], evidence)[0]
+        assert matched.evidence_kind == "typecheck"
+        assert matched.evidence_ref == "tc-ref"
+        other = record.model_copy(update={"stdout": "extra.py:10:5: F401 unused import"})
+        evidence_other = Evidence(results=(other,), status="ran_failed")
+        assert annotate_findings([line10], evidence_other)[0].evidence_kind == "static"
 
     def test_typecheck_evidence_requires_matching_output_and_no_boost(self) -> None:
         """Typecheck/lint output backs only a finding its diagnostics name."""
