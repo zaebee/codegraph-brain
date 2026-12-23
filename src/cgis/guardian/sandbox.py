@@ -269,36 +269,59 @@ def _copy_tree(source: Path, destination: Path, *, max_bytes: int) -> None:
         _symlink_subdirs(root, target_dir, dirs)
 
 
-def _python_mount_root(venv: Path) -> Path | None:
-    """The host directory that must be mounted read-only for a venv interpreter.
+class UntrustedToolchainError(ValueError):
+    """A configured toolchain resolves to host paths outside approved trees."""
 
-    `uv` creates the interpreter symlink through an unversioned alias
-    (`cpython-3.12-...` -> versioned directory). Mounting the resolved `bin`
-    would leave that alias missing inside the sandbox, so the common ancestor
-    covering the alias chain is mounted at the same path. Any target already
-    under `/usr`, `/bin` or `/lib` needs no extra mount because those trees are
-    already bound.
+
+#: Host trees whose Python installations are approved for read-only mounting.
+_SYSTEM_PYTHON_ROOTS = (Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64"))
+
+
+def _uv_python_root() -> Path:
+    """The only approved non-system Python installation tree (uv-managed)."""
+    return (Path.home() / ".local" / "share" / "uv" / "python").resolve()
+
+
+def _python_mount_root(venv: Path) -> Path | None:
+    """The approved host tree a trusted toolchain's interpreter needs mounted.
+
+    The interpreter symlink comes from the toolchain checkout, so it is only
+    trusted when it resolves into a system Python tree (already mounted) or the
+    fixed uv-managed Python tree. Any other host target is refused rather than
+    bound into the sandbox: a reviewed `.venv/bin/python` pointing at a private
+    directory must not expose that directory. When a uv Python is approved the
+    mount is always the fixed uv root, never a directory derived from the
+    symlink.
     """
     python = venv / "bin" / "python"
     if not python.exists():
         return None
     raw = python.readlink() if python.is_symlink() else python
     if not raw.is_absolute():
-        raw = (python.parent / raw).resolve()
-    resolved = raw.resolve()
+        raw = python.parent / raw
+    try:
+        resolved = raw.resolve()
+    except OSError as exc:
+        _msg = f"cannot resolve interpreter target: {exc}"
+        raise UntrustedToolchainError(_msg) from exc
     if not resolved.exists():
         return None
-    for system_root in (Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64")):
+    for system_root in _SYSTEM_PYTHON_ROOTS:
         if resolved.is_relative_to(system_root):
             return None
-    marker = ("uv", "python")
-    parts = raw.parts
-    for index in range(len(parts) - 1, 0, -1):
-        if (parts[index - 1], parts[index]) == marker:
-            candidate = Path(*parts[: index + 1])
-            if candidate.exists():
-                return candidate
-    return raw.parent
+    venv_root = venv.resolve()
+    if resolved.is_relative_to(venv_root) and raw.is_relative_to(venv_root):
+        return None
+    uv_root = _uv_python_root()
+    if (
+        uv_root.exists()
+        and resolved.is_relative_to(uv_root)
+        and raw.resolve().is_relative_to(uv_root)
+        and raw.parts[: len(uv_root.parts)] == uv_root.parts
+    ):
+        return uv_root
+    _msg = f"refusing interpreter target outside approved trees: {resolved}"
+    raise UntrustedToolchainError(_msg)
 
 
 def _drain_event(
@@ -577,6 +600,21 @@ def _process_limit_active(report: Mapping[str, object], limits: SandboxLimits) -
     return 0 < soft <= limits.max_processes
 
 
+def _trusted_venv(toolchain_root: Path) -> Path | None:
+    """Resolved `.venv` directory inside an explicitly trusted toolchain root."""
+    venv = toolchain_root / ".venv"
+    if venv.exists() and not venv.is_dir():
+        _msg = f"trusted toolchain .venv is not a directory: {venv}"
+        raise UntrustedToolchainError(_msg)
+    if not venv.is_dir():
+        return None
+    resolved = venv.resolve()
+    if not resolved.is_relative_to(toolchain_root):
+        _msg = f"trusted toolchain .venv resolves outside its root: {resolved}"
+        raise UntrustedToolchainError(_msg)
+    return resolved
+
+
 class NamespaceSandbox:
     """Linux namespace + chroot sandbox backed by `unshare` (stdlib only).
 
@@ -599,7 +637,7 @@ class NamespaceSandbox:
     ) -> None:
         """Prepare paths; no host tree is copied until `__enter__`."""
         self.project_root = project_root.resolve()
-        self.toolchain_root = (toolchain_root or project_root).resolve()
+        self.toolchain_root = toolchain_root.resolve() if toolchain_root is not None else None
         self.limits = limits or SandboxLimits()
         self._temp: Path | None = None
         self._base: Path | None = None
@@ -627,9 +665,14 @@ class NamespaceSandbox:
             self._launcher = temp / "launcher.sh"
             self._launcher.write_text(_LAUNCHER, encoding="utf-8")
             self._launcher.chmod(0o700)
-            venv = self.toolchain_root / ".venv"
-            self._venv = venv if venv.is_dir() else None
-            self._python_root = _python_mount_root(venv) if self._venv is not None else None
+            if self.toolchain_root is not None:
+                self._venv = _trusted_venv(self.toolchain_root)
+                self._python_root = (
+                    _python_mount_root(self._venv) if self._venv is not None else None
+                )
+            else:
+                self._venv = None
+                self._python_root = None
             cache = Path.home() / ".cache" / "uv"
             self._cache = cache if cache.is_dir() else None
         except Exception:
@@ -743,7 +786,7 @@ class NamespaceSandbox:
                 work,
                 root,
                 ".",
-                [python, "/work/.guardian_probe.py"],
+                [python, "-I", "-S", "/work/.guardian_probe.py"],
                 timeout_s=min(self.limits.timeout_s, 30.0),
                 cancel=None,
                 output_limit=65_536,

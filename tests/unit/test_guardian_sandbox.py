@@ -20,7 +20,12 @@ from cgis.guardian.evidence import (
     VerifierConfig,
     collect_evidence,
 )
-from cgis.guardian.sandbox import NamespaceSandbox, SandboxLimits, _copy_tree
+from cgis.guardian.sandbox import (
+    NamespaceSandbox,
+    SandboxLimits,
+    UntrustedToolchainError,
+    _copy_tree,
+)
 
 _LINUX = sys.platform.startswith("linux")
 _TEST_CMD = (
@@ -287,6 +292,89 @@ def test_reviewed_code_has_no_capabilities_and_cannot_remount_toolchain(project:
     assert "NoNewPrivs" in caps.stdout
     assert remount.exit_code != 0
     assert "permission denied" in remount.stderr.lower() or "superuser" in remount.stderr.lower()
+
+
+@requires_namespaces
+def test_probe_ignores_reviewed_startup_modules(project: Path) -> None:
+    """Reviewed sitecustomize/json/socket/resource modules must not run in the probe."""
+    for name in ("sitecustomize.py", "json.py", "socket.py", "resource.py"):
+        (project / name).write_text(
+            "raise RuntimeError('reviewed module loaded')\n", encoding="utf-8"
+        )
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        proof = sandbox.prove()
+        assert proof.proven is True
+
+
+@requires_namespaces
+def test_untrusted_interpreter_symlink_is_refused_and_not_exposed(
+    tmp_path: Path, project: Path
+) -> None:
+    """A reviewed .venv python symlink to a private host file cannot be mounted."""
+    private = tmp_path / "private"
+    private.mkdir()
+    secret = private / "secret.txt"
+    secret.write_text("host-secret", encoding="utf-8")
+    target = private / "python"
+    target.write_text("#!/bin/sh\n", encoding="utf-8")
+    (project / ".venv" / "bin").mkdir(parents=True)
+    (project / ".venv" / "bin" / "python").symlink_to(target)
+    (project / "sitecustomize.py").write_text(
+        "raise RuntimeError('reviewed module loaded')\n", encoding="utf-8"
+    )
+    # Without a trusted toolchain root the reviewed .venv is not mounted at all.
+    with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+        assert sandbox.prove().proven is True
+        raw = sandbox.run(
+            [
+                "/usr/bin/python3",
+                "-I",
+                "-S",
+                "-c",
+                f"import os; print(os.path.exists({str(secret)!r}))",
+            ],
+            timeout_s=10,
+        )
+    assert raw.exit_code == 0
+    assert "False" in raw.stdout
+    # Even when the checkout is supplied as toolchain_root, an unapproved target is refused.
+    with (
+        pytest.raises(UntrustedToolchainError, match="outside approved trees"),
+        NamespaceSandbox(project, _SMALL_LIMITS, toolchain_root=project),
+    ):
+        pass
+
+
+@requires_namespaces
+def test_symlinked_venv_outside_trusted_root_is_refused(tmp_path: Path, project: Path) -> None:
+    """A trusted toolchain root's `.venv` must resolve inside that root."""
+    private = tmp_path / "private_venv"
+    (private / "bin").mkdir(parents=True)
+    (private / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+    (project / ".venv").symlink_to(private)
+    with (
+        pytest.raises(UntrustedToolchainError, match="resolves outside its root"),
+        NamespaceSandbox(project, _SMALL_LIMITS, toolchain_root=project),
+    ):
+        pass
+
+
+@requires_namespaces
+def test_system_interpreter_target_is_approved(tmp_path: Path) -> None:
+    """A venv pointing at system Python is mounted without an extra host bind."""
+    project = tmp_path / "sysproj"
+    project.mkdir()
+    (project / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    (project / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (project / ".venv" / "bin").mkdir(parents=True)
+    (project / ".venv" / "bin" / "python").symlink_to("/usr/bin/python3")
+    with NamespaceSandbox(project, _SMALL_LIMITS, toolchain_root=project) as sandbox:
+        assert sandbox.prove().proven is True
+        raw = sandbox.run(
+            [".venv/bin/python", "-I", "-S", "-c", "print('system-ok')"], timeout_s=10
+        )
+    assert raw.exit_code == 0, raw.stderr
+    assert "system-ok" in raw.stdout
 
 
 @requires_namespaces

@@ -173,6 +173,7 @@ async def _run_one(
                 features=features,
                 # GUARDIAN_NO_GRAPH → diff-only prompt that fits a small local window.
                 include_graph=not (os.environ.get("GUARDIAN_NO_GRAPH") or "").strip(),
+                toolchain_root=_REPO_ROOT,
             )
             routed = await run_review_routed(
                 provider=provider,

@@ -705,9 +705,11 @@ def _plan_commands(
     if not (project_root / "pyproject.toml").is_file():
         return [], "no pyproject.toml"
     missing_reason: str | None = None
-    toolchain = toolchain_root or project_root
-    if config.python not in ("python", "python3") and not (toolchain / config.python).is_file():
-        missing_reason = f"toolchain missing: {config.python}"
+    if config.python not in ("python", "python3"):
+        if toolchain_root is None:
+            missing_reason = "toolchain missing: trusted toolchain_root not provided"
+        elif not (toolchain_root / config.python).is_file():
+            missing_reason = f"toolchain missing: {config.python}"
     plans = _default_plans(config, files, tests, missing_reason=missing_reason)
     return plans, None
 
@@ -1002,6 +1004,11 @@ def collect_evidence(
     is `could_not_run`, an explicit non-clean outcome. The old API returned
     None for every failure, which callers could not distinguish from "the stage
     is disabled"; `evidence_for` keeps None for "disabled by flag".
+
+    `toolchain_root` is the independently trusted checkout whose `.venv` may be
+    mounted read-only; when omitted the reviewed checkout's own `.venv` is not
+    trusted or mounted (default Python commands then report toolchain missing).
+    An interpreter target outside approved system/uv Python trees is refused.
     """
     verifier_config = config or VerifierConfig()
     if not project_root.is_dir():

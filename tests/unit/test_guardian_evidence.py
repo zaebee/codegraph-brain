@@ -193,6 +193,7 @@ def _collect(
         source_root=source_root,
         sandbox_factory=factory,
         cancel=cancel,
+        toolchain_root=repo,
     )
     return evidence, sandbox, factory
 
@@ -261,6 +262,33 @@ class TestRunnerStartupFailures:
 
 class TestTrustedToolchainRoot:
     """A reviewed checkout without its own venv can use trusted tooling."""
+
+    def test_untrusted_interpreter_target_is_refused_before_execution(self, tmp_path: Path) -> None:
+        """A malicious symlink in a checkout passed as toolchain_root is refused."""
+        project = _repo(tmp_path / "project", toolchain=False)
+        private = tmp_path / "private"
+        private.mkdir()
+        target = private / "python"
+        target.write_text("#!/bin/sh\n", encoding="utf-8")
+        venv_bin = project / ".venv" / "bin"
+        venv_bin.mkdir(parents=True)
+        (venv_bin / "python").symlink_to(target)
+        evidence = collect_evidence(project, ("a.py",), toolchain_root=project)
+        assert evidence.status == "could_not_run"
+        assert "outside approved trees" in (evidence.reason or "")
+
+    def test_omitted_toolchain_root_is_not_trusted(self, tmp_path: Path) -> None:
+        """The reviewed checkout's own `.venv` is not a trusted toolchain source."""
+        project = _repo(tmp_path / "project", toolchain=True)
+        sandbox = _FakeSandbox([])
+        factory = _FakeFactory(sandbox)
+        evidence = collect_evidence(project, ("a.py",), sandbox_factory=factory)
+        assert evidence.status == "could_not_run"
+        assert any(
+            "trusted toolchain_root not provided" in (record.reason or "")
+            for record in evidence.results
+        )
+        assert factory.entered == 0
 
     def test_toolchain_root_supplies_default_commands(self, tmp_path: Path) -> None:
         """The toolchain path may live outside the disposable workspace."""
@@ -583,10 +611,12 @@ class TestEvidenceForFlag:
     async def test_flag_on_runs_with_fake_sandbox(self, tmp_path: Path) -> None:
         """The async seam delegates to the verifier and returns structured evidence."""
         clean = RawRun(exit_code=0, stdout="Success", duration_s=0.01)
+        repo = _repo(tmp_path)
         evidence = await evidence_for(
-            _Collector(_repo(tmp_path)),
+            _Collector(repo),
             {EVIDENCE_FLAG: "1"},
             sandbox_factory=_FakeFactory(_FakeSandbox([clean, clean])),
+            toolchain_root=repo,
         )
         assert evidence is not None
         assert evidence.status == "ran_clean"
