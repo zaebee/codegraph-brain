@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/zaebee/codegraph-brain/compare/codegraph-brain-v0.41.0...codegraph-brain-v0.42.0) (2026-12-23)
+
+
+### Features
+
+* **guardian:** add Z.ai and generic OpenAI-compatible providers ([#796](https://github.com/zaebee/codegraph-brain/issues/796)) ([8344740](https://github.com/zaebee/codegraph-brain/commit/834474036f9ffdc93bbcb23318c289f138e0eb3e))
+
 ## [0.41.0](https://github.com/zaebee/codegraph-brain/compare/codegraph-brain-v0.40.0...codegraph-brain-v0.41.0) (2026-12-23)
 
 
