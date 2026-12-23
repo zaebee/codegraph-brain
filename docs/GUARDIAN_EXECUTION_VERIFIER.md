@@ -54,9 +54,11 @@ limits, sandbox python, uid map, passed checks) on every evidence run that
 reaches the sandbox. The proof checks: fresh PID namespace, uid map present, host-home marker invisible,
 host temp marker invisible, no network route/connection, workspace writable
 only as a disposable copy and host project unmodified, environment key set equal
-to the allowlist, CPU/memory/disk limits active, writable filesystem totals
-bounded (`statvfs` for `/`, `/home`, `/work`), all capability sets empty,
-and `NoNewPrivs` set. If any check fails, `collect_evidence` returns
+to the allowlist, CPU/memory/disk limits active, process limit active
+(`RLIMIT_NPROC`), writable filesystem totals bounded (`statvfs` for `/`,
+`/home`, `/work`), all capability sets empty, `NoNewPrivs` set, and the procfs
+children interface for the aggregate tree monitor available. If any check fails
+(including a kernel without that procfs interface), `collect_evidence` returns
 `could_not_run`; no command runs.
 
 `NamespaceSandbox` is only used after its proof, but it is **not** a C-3 host

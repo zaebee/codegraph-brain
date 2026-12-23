@@ -373,6 +373,24 @@ def _tree_usage(root_pid: int) -> tuple[int, int]:
     return total, len(pids)
 
 
+def _process_monitor_available() -> bool:
+    """Whether procfs exposes the children interface used by the tree monitor."""
+    try:
+        Path(f"/proc/{os.getpid()}/task/{os.getpid()}/children").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
+def _kill_tree(root_pid: int) -> None:
+    """Kill the descendant tree and its process group (timeout/limit enforcement)."""
+    for pid in sorted(_descendant_pids(root_pid), reverse=True):
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.kill(pid, signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError, OSError):
+        os.killpg(root_pid, signal.SIGKILL)
+
+
 def _resource_violation(root_pid: int, limits: SandboxLimits) -> str | None:
     """Return a concrete reason when the process tree exceeds memory/PID limits."""
     rss, count = _tree_usage(root_pid)
@@ -447,8 +465,7 @@ def _collect_process(
     finally:
         selector.close()
     if timed_out or cancelled or violation is not None:
-        with contextlib.suppress(ProcessLookupError, OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        _kill_tree(proc.pid)
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             proc.wait(timeout=5)
     elif proc.poll() is None:
@@ -763,6 +780,7 @@ class NamespaceSandbox:
             "no_new_privs": str(report.get("no_new_privs")) == "1",
             "filesystem_quotas_active": _filesystems_bounded(report, self.limits),
             "process_limit_active": _process_limit_active(report, self.limits),
+            "process_monitor_available": _process_monitor_available(),
         }
         passed = tuple(name for name, ok in checks.items() if ok)
         failed = [name for name, ok in checks.items() if not ok]

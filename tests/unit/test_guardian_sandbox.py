@@ -91,6 +91,7 @@ class TestIsolationProof:
         assert "no_new_privs" in proof.checks
         assert "filesystem_quotas_active" in proof.checks
         assert "process_limit_active" in proof.checks
+        assert "process_monitor_available" in proof.checks
 
     def test_run_is_disposable_and_scrubbed(self, project: Path, tmp_path: Path) -> None:
         """No host home, no host sibling, no inherited secrets, no host writes."""
