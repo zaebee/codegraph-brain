@@ -1,0 +1,340 @@
+"""Real isolation boundary tests for Guardian's execution verifier (#786).
+
+These run the production `NamespaceSandbox` on Linux when unprivileged user
+namespaces and chroot are available. The rest of the verifier's logic is
+exercised against a fake sandbox in `test_guardian_evidence.py`; here the
+isolation properties themselves are checked against the real kernel boundary.
+"""
+
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from cgis.guardian.evidence import (
+    TrustedCommand,
+    VerifierConfig,
+    collect_evidence,
+)
+from cgis.guardian.sandbox import NamespaceSandbox, SandboxLimits, _copy_tree
+
+_LINUX = sys.platform.startswith("linux")
+_TEST_CMD = (
+    "/usr/bin/python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-p",
+    "test_*.py",
+)
+_SMALL_LIMITS = SandboxLimits(
+    timeout_s=20.0, cpu_s=20, memory_mb=768, disk_mb=128, max_output_chars=4096
+)
+
+
+def _sandbox_works() -> bool:
+    """Whether this host can prove the namespace sandbox (probed once)."""
+    if not _LINUX:
+        return False
+    try:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            with NamespaceSandbox(root, _SMALL_LIMITS) as sandbox:
+                return sandbox.prove().proven
+    except Exception:
+        return False
+
+
+requires_namespaces = pytest.mark.skipif(
+    not _sandbox_works(),
+    reason="requires Linux unprivileged user/mount/net/pid namespaces and chroot",
+)
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """A small disposable project root for one sandbox test."""
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    (root / "a.py").write_text("VALUE = 1\n", encoding="utf-8")
+    return root
+
+
+@requires_namespaces
+class TestIsolationProof:
+    """The probe must pass only when the boundary is real and identifiable."""
+
+    def test_probe_proves_all_checks_and_identity(self, project: Path) -> None:
+        """Every isolation check is named and the environment has an identity."""
+        with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+            proof = sandbox.prove()
+        assert proof.proven is True
+        assert proof.reason is None
+        assert proof.identity
+        assert "fresh_pid_namespace" in proof.checks
+        assert "host_home_marker_hidden" in proof.checks
+        assert "network_namespace_isolated" in proof.checks
+        assert "workspace_is_disposable_copy" in proof.checks
+        assert "environment_scrubbed" in proof.checks
+        assert "cpu_limit_active" in proof.checks
+        assert "memory_limit_active" in proof.checks
+        assert "disk_limit_active" in proof.checks
+
+    def test_run_is_disposable_and_scrubbed(self, project: Path, tmp_path: Path) -> None:
+        """No host home, no host sibling, no inherited secrets, no host writes."""
+        marker = Path.home() / ".guardian-sandbox-unit-marker"
+        marker.write_text("host-secret", encoding="utf-8")
+        sibling = tmp_path / "outside.txt"
+        sibling.write_text("outside", encoding="utf-8")
+        try:
+            with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+                assert sandbox.prove().proven
+                raw = sandbox.run(
+                    [
+                        "/usr/bin/python3",
+                        "-c",
+                        (
+                            "import os,socket;"
+                            f"print('marker', os.path.exists({str(marker)!r}));"
+                            f"print('sibling', os.path.exists({str(sibling)!r}));"
+                            "print('home', os.environ.get('HOME'));"
+                            "print('secrets', "
+                            "[k for k in os.environ if 'TOKEN' in k or 'KEY' in k]);"
+                            "open('written.txt','w').write('x');"
+                            "s=socket.socket(); s.settimeout(0.3)\n"
+                            "try:\n s.connect(('1.1.1.1',80)); print('network', 'open')\n"
+                            "except OSError: print('network', 'blocked')"
+                        ),
+                    ],
+                    timeout_s=10,
+                )
+        finally:
+            marker.unlink(missing_ok=True)
+        assert raw.exit_code == 0, raw.stderr
+        assert "marker False" in raw.stdout
+        assert "sibling False" in raw.stdout
+        assert "home /home/sandbox" in raw.stdout
+        assert "secrets []" in raw.stdout
+        assert "network blocked" in raw.stdout
+        assert not (project / "written.txt").exists()
+
+    def test_host_env_credentials_never_reach_the_command(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A token in the reviewer process is not inherited by the sandboxed command."""
+        monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret")
+        with NamespaceSandbox(project, _SMALL_LIMITS) as sandbox:
+            assert sandbox.prove().proven
+            raw = sandbox.run(
+                ["/usr/bin/python3", "-c", "import os; print(sorted(os.environ))"],
+                timeout_s=10,
+            )
+        assert raw.exit_code == 0
+        assert "GITHUB_TOKEN" not in raw.stdout
+        assert "ANTHROPIC_API_KEY" not in raw.stdout
+        assert "HOME" in raw.stdout
+
+
+@requires_namespaces
+def test_toolchain_root_venv_is_mounted_read_only(tmp_path: Path) -> None:
+    """A worktree without .venv runs with the trusted repository's interpreter."""
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "a.py").write_text("x = 1\n", encoding="utf-8")
+    with NamespaceSandbox(project, _SMALL_LIMITS, toolchain_root=repo_root) as sandbox:
+        assert sandbox.prove().proven
+        raw = sandbox.run(
+            [".venv/bin/python", "-c", "import sys; print('ok', sys.version_info.major)"],
+            timeout_s=10,
+        )
+        write_attempt = sandbox.run(
+            [".venv/bin/python", "-c", "open('/work/.venv/x', 'w').write('x')"],
+            timeout_s=10,
+        )
+    assert raw.exit_code == 0, raw.stderr
+    assert "ok 3" in raw.stdout
+    assert write_attempt.exit_code != 0
+    assert "Read-only file system" in write_attempt.stderr
+
+
+@requires_namespaces
+class TestRealCommandOutcomes:
+    """A real failing test, clean run, timeout and cancellation behave distinctly."""
+
+    def _config(self, **overrides: object) -> VerifierConfig:
+        """Trusted unittest command over the disposable workspace."""
+        base: dict[str, object] = {
+            "commands": (TrustedCommand(kind="test", argv=_TEST_CMD),),
+            "limits": _SMALL_LIMITS,
+        }
+        base.update(overrides)
+        return VerifierConfig(**base)  # type: ignore[arg-type]
+
+    def test_real_failing_test_is_ran_failed_and_backs_a_finding(self, project: Path) -> None:
+        """A genuine failing test exits 1 with captured output and environment."""
+        test_file = project / "tests" / "test_a.py"
+        test_file.parent.mkdir()
+        test_file.write_text(
+            "import unittest\n\nclass T(unittest.TestCase):\n"
+            "    def test_fail(self):\n        self.assertEqual(1, 2)\n",
+            encoding="utf-8",
+        )
+        evidence = collect_evidence(project, ("a.py",), config=self._config())
+        assert evidence.status == "ran_failed"
+        record = evidence.results[0]
+        assert record.outcome == "ran_failed"
+        assert record.exit_code == 1
+        assert "AssertionError" in (record.stdout + record.stderr)
+        assert record.duration_s > 0
+        assert evidence.environment is not None
+        assert evidence.environment.identity
+        assert "not a clean result" not in evidence.render()
+
+    def test_real_clean_run_is_ran_clean(self, project: Path) -> None:
+        """A passing test exits 0 and is the only clean aggregate outcome."""
+        test_file = project / "tests" / "test_a.py"
+        test_file.parent.mkdir()
+        test_file.write_text(
+            "import unittest\n\nclass T(unittest.TestCase):\n"
+            "    def test_ok(self):\n        self.assertEqual(1, 1)\n",
+            encoding="utf-8",
+        )
+        evidence = collect_evidence(project, ("a.py",), config=self._config())
+        assert evidence.status == "ran_clean"
+        assert evidence.results[0].outcome == "ran_clean"
+        assert evidence.results[0].exit_code == 0
+
+    def test_real_missing_toolchain_is_could_not_run(self, project: Path) -> None:
+        """No `.venv/bin/python` is absence; it must never look clean."""
+        evidence = collect_evidence(project, ("a.py",))
+        assert evidence.status == "could_not_run"
+        assert any("toolchain missing" in (record.reason or "") for record in evidence.results)
+
+    def test_real_timeout_kills_the_command(self, project: Path) -> None:
+        """A hanging command is killed at the budget and reported as timeout."""
+        config = self._config(
+            commands=(
+                TrustedCommand(
+                    kind="test",
+                    argv=("/usr/bin/python3", "-c", "import time; time.sleep(30)"),
+                ),
+            ),
+            timeout_s=0.5,
+        )
+        started = time.monotonic()
+        evidence = collect_evidence(project, ("a.py",), config=config)
+        elapsed = time.monotonic() - started
+        assert evidence.status == "timeout"
+        assert evidence.results[0].outcome == "timeout"
+        assert evidence.results[0].exit_code is None
+        assert elapsed < 10
+        assert evidence.has_verdict() is False
+
+    def test_real_cancellation_interrupts_a_running_command(self, project: Path) -> None:
+        """A cancel event set while a command runs yields cancelled, not clean."""
+        config = self._config(
+            commands=(
+                TrustedCommand(
+                    kind="test",
+                    argv=("/usr/bin/python3", "-c", "import time; time.sleep(30)"),
+                ),
+            ),
+            timeout_s=10,
+        )
+        cancel = threading.Event()
+
+        def trigger() -> None:
+            time.sleep(0.3)
+            cancel.set()
+
+        thread = threading.Thread(target=trigger)
+        thread.start()
+        started = time.monotonic()
+        try:
+            evidence = collect_evidence(project, ("a.py",), config=config, cancel=cancel)
+        finally:
+            thread.join()
+        elapsed = time.monotonic() - started
+        assert evidence.status == "cancelled"
+        assert evidence.results[0].outcome == "cancelled"
+        assert elapsed < 8
+        assert evidence.has_verdict() is False
+
+    def test_real_output_is_capped_and_marked_truncated(self, project: Path) -> None:
+        """A runaway command cannot flood the verifier record."""
+        limits = _SMALL_LIMITS.model_copy(update={"max_output_chars": 256})
+        config = self._config(
+            commands=(
+                TrustedCommand(
+                    kind="test",
+                    argv=("/usr/bin/python3", "-c", "print('x' * 10000)"),
+                ),
+            ),
+            limits=limits,
+        )
+        evidence = collect_evidence(project, ("a.py",), config=config)
+        record = evidence.results[0]
+        assert record.outcome == "ran_clean"
+        assert record.truncated is True
+        assert len(record.stdout) <= 256
+        assert "truncated" in evidence.render().lower()
+
+    def test_real_disposable_copy_does_not_modify_project(self, project: Path) -> None:
+        """A command writing files changes only the disposable copy."""
+        config = self._config(
+            commands=(
+                TrustedCommand(
+                    kind="test",
+                    argv=(
+                        "/usr/bin/python3",
+                        "-c",
+                        "open('created_by_verifier.txt','w').write('x'); "
+                        "open('a.py','a').write('#changed')",
+                    ),
+                ),
+            )
+        )
+        evidence = collect_evidence(project, ("a.py",), config=config)
+        assert evidence.status == "ran_clean"
+        assert not (project / "created_by_verifier.txt").exists()
+        assert "#changed" not in (project / "a.py").read_text(encoding="utf-8")
+
+    def test_real_malicious_path_is_not_passed_to_command(self, project: Path) -> None:
+        """Traversal and flag-shaped paths never reach a real command."""
+        evidence = collect_evidence(
+            project,
+            ("../outside.py", "--config=evil.py"),
+            config=self._config(),
+        )
+        assert evidence.status == "could_not_run"
+        assert evidence.results == ()
+
+
+def test_copy_tree_is_bounded(tmp_path: Path) -> None:
+    """A project larger than the copy budget is refused before execution."""
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "big.bin").write_bytes(b"x" * 5000)
+    target = tmp_path / "dst"
+    with pytest.raises(OSError, match="workspace copy exceeds"):
+        _copy_tree(source, target, max_bytes=1000)
+
+
+def test_copy_tree_preserves_symlinks_without_following(tmp_path: Path) -> None:
+    """Symlinks are copied as links, not dereferenced into host content."""
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "link").symlink_to("/etc/passwd")
+    target = tmp_path / "dst"
+    _copy_tree(source, target, max_bytes=1_000_000)
+    assert (target / "link").is_symlink()
+    assert (target / "link").readlink() == Path("/etc/passwd")

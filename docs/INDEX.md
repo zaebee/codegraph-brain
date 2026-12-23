@@ -33,6 +33,7 @@
 
 ### `cgis.guardian`
 
+- [GUARDIAN_EXECUTION_VERIFIER](GUARDIAN_EXECUTION_VERIFIER.md)
 - [SELF_PORTRAIT](architecture/SELF_PORTRAIT.md)
 - [language-packs-step1](plans/2026-10-14-language-packs-step1.md)
 - [language-packs-step7](plans/2026-10-14-language-packs-step7.md)
@@ -111,6 +112,7 @@
 
 - [AUDIT](AUDIT.md)
 - [CASE_STUDY](CASE_STUDY.md)
+- [GUARDIAN_EXECUTION_VERIFIER](GUARDIAN_EXECUTION_VERIFIER.md)
 - [GUARDIAN_LOCAL_BENCH](GUARDIAN_LOCAL_BENCH.md)
 - [GUARDIAN_REMOTE_OLLAMA](GUARDIAN_REMOTE_OLLAMA.md)
 - [README](README.md)

@@ -262,10 +262,11 @@ jobs:
           GUARDIAN_SKEPTIC: ${{ vars.GUARDIAN_SKEPTIC }}
           GUARDIAN_SKEPTIC_MODEL: ${{ vars.GUARDIAN_SKEPTIC_MODEL }}
           SOURCE_ROOT: ${{ inputs.source_root }}
-          # GUARDIAN_EVIDENCE (#401) is deliberately not passed: the evidence
-          # pass runs `uv run pyrefly/ruff` inside the reviewed checkout, which is
-          # the PR, while this step holds the provider keys (#730).
-          # guardian_review.py refuses that combination with --repo-root.
+          # GUARDIAN_EVIDENCE (#401) stays unset here. The execution verifier
+          # (#786) can now run safely in a proven namespace sandbox without
+          # credentials or host home, but the live benchmark/CI toolchain
+          # provisioning has not been rolled out, so this workflow keeps the
+          # optional stage off by default.
         run: |
           uv run --frozen python scripts/guardian_review.py \
             --output guardian_report.md \

@@ -433,3 +433,21 @@ def test_whitespace_padded_beyond_the_budget_is_refused(tmp_path: Path) -> None:
     path.write_text(" " * 5000 + '{"pr": 1}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="not a Guardian metrics log"):
         _record(path)
+
+
+def test_record_review_records_verifier_status(tmp_path: Path) -> None:
+    """A failed verifier must stay visible in the metrics row (#786)."""
+    p = tmp_path / "metrics.jsonl"
+    record_review(
+        model="m",
+        pr=7,
+        prompt_tokens=1,
+        completion_tokens=1,
+        findings_total=0,
+        lgtm=False,
+        parse_failed=False,
+        verifier_status="could_not_run",
+        metrics_path=p,
+    )
+    entry = json.loads(p.read_text(encoding="utf-8").splitlines()[0])
+    assert entry["verifier_status"] == "could_not_run"

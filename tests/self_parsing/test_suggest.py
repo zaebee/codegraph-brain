@@ -84,5 +84,16 @@ def test_cgis_query_children_need_no_regrouping(
     report = suggest_packages(store.db_path, prefix="cgis.query", with_calls=False)
     assert report.level == "children"
     members = sorted(f for c in report.communities for f in c.files)
-    assert members == ["analysis", "context", "diffcheck", "drift", "engine", "fqn", "render"]
+    # `test_selection` is the #786 guardian test-selection helper, added under
+    # cgis.query so Guardian does not take a forbidden edge to storage.
+    assert members == [
+        "analysis",
+        "context",
+        "diffcheck",
+        "drift",
+        "engine",
+        "fqn",
+        "render",
+        "test_selection",
+    ]
     assert report.verdict == "leave"

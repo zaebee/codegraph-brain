@@ -1,443 +1,921 @@
-"""Static evidence for the skeptic: what the repository's own checkers say (#401).
+"""Sandboxed execution evidence and evidence-gated findings (#401, #786).
 
-A guardian review of #399 produced 19 findings, 1 of which had substance. Six
-were the same false claim — that `Any` is prohibited under strict mypy — and the
-skeptic confirmed all six. That was the prompt working as written: it refutes
-only on "concrete evidence that it is wrong", and it had none, because it cannot
-run anything.
-
-So the intervention is not a lower bar for refutation. It is a way to obtain the
-evidence the existing bar already demands.
+The skeptic refutes a finding only on "concrete evidence that it is wrong".
+This suite pins the verifier seam that supplies that evidence: trusted command
+configuration, disposable-sandbox delegation, distinct outcomes where a failed
+verifier is never "clean", security filtering of paths/commands, evidence-gated
+finding annotation, and the prompt/report contracts around each outcome.
 """
 
-import subprocess
+import asyncio
+import threading
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from structlog.testing import capture_logs
 
+from cgis.core.models import Edge, EdgeType, Node, NodeType
 from cgis.guardian.evidence import (
+    EVIDENCE_CONFIDENCE_BONUS,
     EVIDENCE_FLAG,
     EVIDENCE_TIMEOUT_S,
+    FULL_SUITE_FLAG,
     MAX_EVIDENCE_CHARS,
+    REPRO_COMMAND_FLAG,
+    TIMEOUT_FLAG,
+    CommandEvidence,
+    EnvironmentIdentity,
     Evidence,
+    TrustedCommand,
+    VerifierConfig,
+    aggregate_outcome,
+    annotate_findings,
+    apply_evidence,
     collect_evidence,
     evidence_for,
+    select_tests,
+    verifier_config_from_env,
+)
+from cgis.guardian.findings import Finding, ReviewResult
+from cgis.guardian.render import render_finding, render_report
+from cgis.guardian.sandbox import IsolationProof, RawRun, SandboxLimits
+from cgis.guardian.skeptic import build_judgement_prompt
+from cgis.storage.sqlite_store import SQLiteStore
+
+_FINDING = Finding(
+    file="a.py",
+    line=1,
+    severity="major",
+    category="logic",
+    title="off-by-one",
+    evidence="x = 1",
+    problem="wrong value.",
+    fix="use x = 2.",
+    confidence=80,
 )
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-
-def _python_repo(tmp_path: Path) -> Path:
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
-    return tmp_path
-
-
-def _fake_checker(monkeypatch: pytest.MonkeyPatch, stdout: str = "Success: no issues") -> None:
-    """Make the checkers succeed without a real toolchain.
-
-    A `tmp_path` repository has a `pyproject.toml` and no lockfile, so
-    `uv run --frozen` exits 2 and this module now correctly reports no evidence.
-    Before exit codes were classified, that failure was returned *as* the
-    checker's output — which is why four tests below were green while asserting
-    on a `uv` error message. The end-to-end path is covered separately against
-    the real repository, where the toolchain exists.
-    """
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda *_a, **_k: subprocess.CompletedProcess(
-            args=["x"], returncode=0, stdout=stdout, stderr=""
-        ),
+def _proof(
+    proven: bool = True,
+    *,
+    reason: str | None = None,
+    identity: str = "fake-env-1",
+) -> IsolationProof:
+    """A fake isolation proof, proven or explicitly refused."""
+    return IsolationProof(
+        proven=proven,
+        backend="fake-sandbox",
+        identity=identity if proven else "",
+        checks=("probe",) if proven else (),
+        reason=reason,
     )
 
 
-class TestToolchainDetection:
-    """What the collector will and will not claim to know."""
+class _FakeSandbox:
+    """Records argv/timeouts and returns scripted RawRuns."""
 
-    def test_a_repo_with_no_pyproject_yields_no_evidence(self, tmp_path: Path) -> None:
-        """Absence, stated as absence.
-
-        Returning an empty `Evidence` instead would tell the skeptic "the
-        checkers found nothing", which is the opposite of "no checker ran" — the
-        same conflation `arm` and `had_graph` exist to prevent elsewhere.
-        """
-        assert collect_evidence(tmp_path, ("a.py",)) is None
-
-    def test_a_non_python_change_yields_no_evidence(self, tmp_path: Path) -> None:
-        """The verbs are Python-only, and the corpus this guardian reviews is not.
-
-        `pyrefly` on a `.ts` file reports nothing, and reporting nothing would read
-        as "the type checker is content" about a file it never looked at.
-        """
-        assert collect_evidence(_python_repo(tmp_path), ("src/app.ts", "README.md")) is None
-
-    def test_no_changed_files_yields_no_evidence(self, tmp_path: Path) -> None:
-        assert collect_evidence(_python_repo(tmp_path), ()) is None
-
-
-class TestWhatIsCollected:
-    """The evidence is the command and its output, together."""
-
-    def test_the_commands_are_named_beside_their_output(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    def __init__(
+        self,
+        runs: object = None,
+        *,
+        proof: IsolationProof | None = None,
+        error: Exception | None = None,
     ) -> None:
-        """A reader — human or model — must be able to re-run what produced this.
+        """Store scripted runs (list, single RawRun, or callable) and proof."""
+        self.runs = runs
+        self.proof = proof or _proof()
+        self.error = error
+        self.calls: list[tuple[str, ...]] = []
+        self.timeouts: list[float | None] = []
+        self.env_limits: list[SandboxLimits] = []
 
-        Output alone is an assertion; output plus the command that made it is
-        checkable. The skeptic is being asked to treat this as disproof, so it
-        has to say where the disproof came from.
-        """
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x: int = 1\n", encoding="utf-8")
-        _fake_checker(monkeypatch)
-        evidence = collect_evidence(repo, ("a.py",))
-        assert evidence is not None
-        assert any("pyrefly" in c for c in evidence.commands)
-        assert any("ruff" in c for c in evidence.commands)
+    def prove(self) -> IsolationProof:
+        """Return the configured proof."""
+        return self.proof
 
-    def test_output_is_truncated_and_says_so(self) -> None:
-        """A checker on a large diff can outrun the context window.
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        timeout_s: float | None = None,
+        cancel: threading.Event | None = None,
+    ) -> RawRun:
+        """Record the call and return the next scripted result."""
+        del cancel
+        self.calls.append(tuple(argv))
+        self.timeouts.append(timeout_s)
+        if self.error is not None:
+            raise self.error
+        if callable(self.runs):
+            return self.runs(argv)
+        if self.runs is None:
+            return RawRun(exit_code=0, stdout="Success: no issues", stderr="", duration_s=0.01)
+        if isinstance(self.runs, list):
+            if not self.runs:
+                _msg = "unexpected sandbox command"
+                raise AssertionError(_msg)
+            return self.runs.pop(0)
+        return self.runs
 
-        Truncating silently would hand the skeptic a *prefix* of the verdict
-        while it believes it has the whole one — and a prefix that happens to be
-        clean reads as "no errors".
-        """
-        evidence = Evidence(
-            commands=("pyrefly check a.py",), output="e" * (MAX_EVIDENCE_CHARS + 500)
+
+class _FakeFactory:
+    """Context-manager factory returning one _FakeSandbox."""
+
+    def __init__(self, sandbox: _FakeSandbox) -> None:
+        """Remember the sandbox to yield."""
+        self.sandbox = sandbox
+        self.entered = 0
+        self.limits: list[SandboxLimits] = []
+        self.roots: list[Path] = []
+
+    def __call__(self, project_root: Path, limits: SandboxLimits) -> "_FakeFactory":
+        """Record factory arguments and return self as context manager."""
+        self.roots.append(project_root)
+        self.limits.append(limits)
+        return self
+
+    def __enter__(self) -> _FakeSandbox:
+        """Enter the fake sandbox."""
+        self.entered += 1
+        return self.sandbox
+
+    def __exit__(self, *_exc: object) -> None:
+        """Nothing to clean up."""
+
+
+def _repo(
+    tmp_path: Path,
+    *,
+    toolchain: bool = True,
+    pyproject: bool = True,
+    test_files: tuple[str, ...] = (),
+) -> Path:
+    """A minimal repository with (optionally) a dummy venv and changed a.py."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    if pyproject:
+        (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    if toolchain:
+        python = tmp_path / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True, exist_ok=True)
+        python.write_text("#!/bin/sh\n", encoding="utf-8")
+        python.chmod(0o755)
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    for name in test_files:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("def test_placeholder():\n    assert True\n", encoding="utf-8")
+    return tmp_path
+
+
+def _collect(
+    repo: Path,
+    changed: tuple[str, ...] = ("a.py",),
+    *,
+    runs: object = None,
+    config: VerifierConfig | None = None,
+    proof: IsolationProof | None = None,
+    error: Exception | None = None,
+    graph_db: Path | None = None,
+    source_root: str = "src",
+    cancel: threading.Event | None = None,
+) -> tuple[Evidence, _FakeSandbox, _FakeFactory]:
+    """Run collect_evidence against a fake sandbox and return evidence + fakes."""
+    sandbox = _FakeSandbox(runs, proof=proof, error=error)
+    factory = _FakeFactory(sandbox)
+    evidence = collect_evidence(
+        repo,
+        changed,
+        config=config,
+        graph_db=graph_db,
+        source_root=source_root,
+        sandbox_factory=factory,
+        cancel=cancel,
+    )
+    return evidence, sandbox, factory
+
+
+class TestToolchainAndSelectionRefusals:
+    """What the verifier refuses to claim it knows."""
+
+    def test_a_repo_with_no_pyproject_cannot_run(self, tmp_path: Path) -> None:
+        """No pyproject means no default checker command; that is absence."""
+        evidence, sandbox, factory = _collect(_repo(tmp_path, pyproject=False), ("a.py",), runs=[])
+        assert evidence.status == "could_not_run"
+        assert "pyproject" in (evidence.reason or "")
+        assert evidence.results == ()
+        assert sandbox.calls == []
+        assert factory.entered == 0
+
+    def test_a_non_python_change_cannot_run(self, tmp_path: Path) -> None:
+        """The default verbs are Python-only; non-Python files are not checked."""
+        evidence, _sandbox, _factory = _collect(
+            _repo(tmp_path), ("src/app.ts", "README.md"), runs=[]
         )
-        rendered = evidence.render()
-        assert len(rendered) < MAX_EVIDENCE_CHARS + 500
-        assert "truncated" in rendered.lower()
+        assert evidence.status == "could_not_run"
+        assert "no changed eligible file" in (evidence.reason or "")
 
-    def test_short_output_is_not_marked_truncated(self) -> None:
-        """The mirror: the common case must not carry a warning it does not need."""
-        rendered = Evidence(commands=("ruff check a.py",), output="All checks passed!").render()
-        assert "truncated" not in rendered.lower()
-        assert "All checks passed!" in rendered
+    def test_no_changed_files_cannot_run(self, tmp_path: Path) -> None:
+        """Empty input is absence, not clean."""
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), (), runs=[])
+        assert evidence.status == "could_not_run"
+        assert evidence.has_verdict() is False
 
-
-class TestFailureIsAbsenceNotEvidence:
-    """A checker that could not run has not said the code is fine."""
-
-    def test_a_crashing_checker_yields_no_evidence(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Degrade, do not invent.
-
-        If `uv run pyrefly` cannot start — no lockfile, no network, a broken venv —
-        the honest report is that no evidence exists. Reporting its stderr as
-        "what the type checker said" would let an infrastructure failure refute
-        a real finding.
-        """
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-
-        def boom(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            _msg = "no such executable"
-            raise OSError(_msg)
-
-        monkeypatch.setattr(subprocess, "run", boom)
-        assert collect_evidence(repo, ("a.py",)) is None
-
-    def test_a_timeout_yields_no_evidence(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A checker that hung tells us nothing, and must not be quoted as if it did."""
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-
-        def slow(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            raise subprocess.TimeoutExpired(cmd="pyrefly", timeout=1)
-
-        monkeypatch.setattr(subprocess, "run", slow)
-        assert collect_evidence(repo, ("a.py",)) is None
+    def test_missing_toolchain_is_distinct_could_not_run(self, tmp_path: Path) -> None:
+        """A missing `.venv/bin/python` is recorded as could_not_run per command."""
+        repo = _repo(tmp_path, toolchain=False)
+        evidence, sandbox, factory = _collect(repo, ("a.py",), runs=[])
+        assert evidence.status == "could_not_run"
+        assert all(r.outcome == "could_not_run" for r in evidence.results)
+        assert any("toolchain missing" in (r.reason or "") for r in evidence.results)
+        assert sandbox.calls == []
+        assert factory.entered == 0
 
 
-class TestPathsAreConfinedToTheRepository:
-    """The changed-file list is derived from a diff, which the PR author writes."""
+class TestTrustedToolchainRoot:
+    """A reviewed checkout without its own venv can use trusted tooling."""
+
+    def test_toolchain_root_supplies_default_commands(self, tmp_path: Path) -> None:
+        """The toolchain path may live outside the disposable workspace."""
+        project = _repo(tmp_path / "project", toolchain=False)
+        toolchain = tmp_path / "tooling"
+        venv_python = toolchain / ".venv" / "bin" / "python"
+        venv_python.parent.mkdir(parents=True)
+        venv_python.write_text("#!/bin/sh\n", encoding="utf-8")
+        clean = RawRun(exit_code=0, stdout="ok", duration_s=0.01)
+        sandbox = _FakeSandbox([clean, clean])
+        factory = _FakeFactory(sandbox)
+        evidence = collect_evidence(
+            project,
+            ("a.py",),
+            sandbox_factory=factory,
+            toolchain_root=toolchain,
+        )
+        assert evidence.status == "ran_clean"
+        assert len(sandbox.calls) == 2
+        assert all(".venv/bin/python" in c for c in sandbox.calls)
+
+
+class TestPathsAndCommandsAreConfined:
+    """Changed paths come from PR data; commands come from trusted config only."""
 
     @pytest.mark.parametrize(
         "path", ["/etc/passwd", "../outside.py", "src/../../escape.py", "C:\\windows\\a.py"]
     )
     def test_a_path_outside_the_repo_is_dropped(self, tmp_path: Path, path: str) -> None:
-        """Not refused loudly — dropped, and if nothing survives there is no evidence.
-
-        These arrive from `git diff --name-only` on author-controlled input, and
-        the checkers are handed them as argv. A traversal that reached `pyrefly`
-        would report on a file outside the review, and that report would enter
-        the prompt as though it were about the diff.
-        """
-        assert collect_evidence(_python_repo(tmp_path), (path,)) is None
-
-
-class TestTheFeatureShipsInert:
-    """Off unless asked for, like `impact_threshold` before its threshold was chosen."""
-
-    @pytest.mark.asyncio
-    async def test_absent_flag_yields_no_evidence(self, tmp_path: Path) -> None:
-        """Default behaviour must be byte-identical to before this module existed.
-
-        The effect on noise and recall is unmeasured — measuring it costs skeptic
-        tokens — and a prompt change that has not been measured is a claim, not a
-        result. #246 records what an unmeasured skeptic change did last time:
-        few-shot examples swung recall from 0.7 to 0.0 and were reverted.
-        """
-        assert await evidence_for(_collector(tmp_path), {}) is None
-
-    @pytest.mark.parametrize("value", ["", "0", "true", "yes", " ", "on"])
-    @pytest.mark.asyncio
-    async def test_only_the_literal_1_enables_it(self, tmp_path: Path, value: str) -> None:
-        """A near-miss must not half-enable it.
-
-        `"true"` reading as on would turn the feature on in an environment whose
-        author believed they had written something inert, and the symptom —
-        different verdicts — looks like model drift rather than a config typo.
-        """
-        assert await evidence_for(_collector(tmp_path), {EVIDENCE_FLAG: value}) is None
-
-    @pytest.mark.asyncio
-    async def test_the_flag_on_reaches_the_collector(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """And with it on, the repo is actually inspected rather than assumed."""
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x: int = 1\n", encoding="utf-8")
-        _fake_checker(monkeypatch)
-        evidence = await evidence_for(_collector(repo, ("a.py",)), {EVIDENCE_FLAG: "1"})
-        assert evidence is not None
-        assert any("pyrefly" in c for c in evidence.commands)
-
-
-class _FakeCollector:
-    """The two attributes `evidence_for` reads, and nothing else."""
-
-    def __init__(self, project_root: Path, changed: tuple[str, ...]) -> None:
-        self.project_root = project_root
-        self._changed = changed
-
-    def get_changed_source_files(self) -> list[str]:
-        return list(self._changed)
-
-
-def _collector(root: Path, changed: tuple[str, ...] = ()) -> _FakeCollector:
-    return _FakeCollector(root, changed)
-
-
-class TestEveryOutcomeIsAnnounced:
-    """A feature whose activation is unobservable cannot be verified after the fact.
-
-    The first CI run of #402 had `GUARDIAN_EVIDENCE: 1` in the step's environment
-    and the code on disk, and it was still impossible to say whether evidence was
-    collected — because nothing said so. That is the defect this repository spent
-    the day cataloguing, built fresh, hours after writing it down.
-    """
-
-    @pytest.mark.asyncio
-    async def test_the_off_state_is_logged(self, tmp_path: Path) -> None:
-        with capture_logs() as logs:
-            await evidence_for(_collector(tmp_path), {})
-        assert "disabled" in _text(logs)
-
-    def test_a_missing_toolchain_is_logged(self, tmp_path: Path) -> None:
-        with capture_logs() as logs:
-            collect_evidence(tmp_path, ("a.py",))
-        assert "pyproject" in _text(logs)
-
-    def test_no_eligible_file_is_logged(self, tmp_path: Path) -> None:
-        with capture_logs() as logs:
-            collect_evidence(_python_repo(tmp_path), ("app.ts",))
-        assert "no changed python file" in _text(logs)
-
-    def test_success_reports_what_was_gathered(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Counts, not just a boolean: "collected" with zero files is a lie of omission."""
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x: int = 1\n", encoding="utf-8")
-        _fake_checker(monkeypatch)
-        with capture_logs() as logs:
-            assert collect_evidence(repo, ("a.py",)) is not None
-        assert "evidence collected" in _text(logs)
-
-    def test_a_failed_checker_is_a_warning_not_a_silence(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The one branch that must not look like the ordinary absent case.
-
-        No toolchain is normal. A checker that crashed is a broken environment,
-        and reporting it at the same level as "this repo is TypeScript" would
-        bury it.
-        """
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-
-        def boom(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            _msg = "no such executable"
-            raise OSError(_msg)
-
-        monkeypatch.setattr(subprocess, "run", boom)
-        with capture_logs() as logs:
-            assert collect_evidence(repo, ("a.py",)) is None
-        assert "could not run" in _text(logs)
-
-
-def _text(logs: list[dict[str, Any]]) -> str:
-    """Everything the captured structlog events said, lowercased.
-
-    `caplog` sees nothing here: structlog is configured with its own pipeline
-    and does not route through stdlib logging, so a caplog assertion would pass
-    vacuously on an empty string — the shape these very tests exist to catch.
-    """
-    return " ".join(str(v) for entry in logs for v in entry.values()).lower()
-
-
-class TestArgvFlagSmuggling:
-    """A changed-file path must never reach a checker as an option (#402 review)."""
+        """Traversal paths never reach argv; nothing survives means could_not_run."""
+        evidence, sandbox, _factory = _collect(_repo(tmp_path), (path,), runs=[])
+        assert evidence.status == "could_not_run"
+        assert sandbox.calls == []
 
     @pytest.mark.parametrize("name", ["-dash.py", "--config=evil.py", "sub/-x.py"])
     def test_a_path_component_starting_with_a_dash_is_dropped(
         self, tmp_path: Path, name: str
     ) -> None:
-        """These are legal filenames and legal argv options at the same time.
-
-        `git diff --name-only` reports whatever the PR author committed, and the
-        result becomes argv for `pyrefly` and `ruff`. `--config=evil.py` would make
-        a checker read configuration from the branch under review rather than
-        report on it.
-        """
-        repo = _python_repo(tmp_path)
+        """A legal filename that looks like an option is dropped before argv."""
+        repo = _repo(tmp_path)
         target = repo / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("x = 1\n", encoding="utf-8")
-        assert collect_evidence(repo, (name,)) is None
+        evidence, sandbox, _factory = _collect(repo, (name,), runs=[])
+        assert evidence.status == "could_not_run"
+        assert sandbox.calls == []
 
-    def test_the_terminator_is_present_on_every_command(
+    def test_default_commands_have_terminators_and_valid_paths(self, tmp_path: Path) -> None:
+        """Every default checker command carries `--` and the confined path."""
+        repo = _repo(tmp_path)
+        clean = RawRun(exit_code=0, stdout="Success: no issues", duration_s=0.1)
+        evidence, sandbox, _factory = _collect(repo, ("a.py",), runs=[clean, clean])
+        assert evidence.status == "ran_clean"
+        assert len(sandbox.calls) == 2
+        assert all("pyrefly" in " ".join(c) or "ruff" in " ".join(c) for c in sandbox.calls)
+        assert all(" -- " in f" {' '.join(c)} " for c in sandbox.calls)
+        assert all("a.py" in c for c in sandbox.calls)
+
+    def test_an_untrusted_command_is_rejected_by_config_validation(self) -> None:
+        """Arbitrary executables are refused at config construction."""
+        command = TrustedCommand(kind="test", argv=("evil-binary", "--go"))
+        allowlist = frozenset({"python3"})
+        with pytest.raises(ValidationError, match="trusted allowlist"):
+            VerifierConfig(commands=(command,), allowed_executables=allowlist)
+
+    def test_a_malicious_repro_environment_value_is_refused_safely(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Belt and braces: the drop above is the belt, `--` is the braces.
+        """A shell command from env is not allowlisted; the review degrades, not crashes."""
+        monkeypatch.setenv(REPRO_COMMAND_FLAG, "/bin/sh -c id")
 
-        Kept even though the drop makes it redundant today, because the two fail
-        differently — the drop depends on my parsing of a path, the terminator on
-        the tool's own argument handling — and a future verb added without the
-        drop still gets the terminator.
-        """
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x: int = 1\n", encoding="utf-8")
-        _fake_checker(monkeypatch)
-        evidence = collect_evidence(repo, ("a.py",))
+        class _Collector:
+            project_root = _repo(tmp_path)
+
+            def get_changed_source_files(self) -> list[str]:
+                return ["a.py"]
+
+        evidence = asyncio.run(
+            evidence_for(
+                _Collector(),
+                {EVIDENCE_FLAG: "1", REPRO_COMMAND_FLAG: "/bin/sh -c id"},
+                sandbox_factory=_FakeFactory(_FakeSandbox()),
+            )
+        )
         assert evidence is not None
-        assert all(" -- " in c for c in evidence.commands), evidence.commands
+        assert evidence.status == "could_not_run"
+        assert "configuration refused" in (evidence.reason or "")
 
 
-class TestALauncherFailureIsNotAVerdict:
-    """`uv run` does not raise when the tool is missing — it exits 2 and prints.
+class TestOutcomesAndRecordedEvidence:
+    """Every outcome is distinct and every command record carries its evidence."""
 
-    Found by gemini on #402, and it was the module's own stated rule being
-    broken: returning that stderr hands the skeptic an infrastructure failure
-    labelled as the type checker's opinion.
-    """
+    def test_clean_run_records_command_exit_duration_and_environment(self, tmp_path: Path) -> None:
+        """The verifier interface records everything a reader needs to re-run it."""
+        repo = _repo(tmp_path)
+        clean = RawRun(exit_code=0, stdout="All checks passed!", stderr="", duration_s=0.25)
+        evidence, _sandbox, _factory = _collect(repo, runs=[clean, clean])
+        assert evidence.status == "ran_clean"
+        record = evidence.results[0]
+        assert record.command
+        assert record.exit_code == 0
+        assert record.duration_s == 0.25
+        assert record.truncated is False
+        assert record.outcome == "ran_clean"
+        assert evidence.environment is not None
+        assert evidence.environment.identity == "fake-env-1"
+        rendered = evidence.render()
+        assert record.command in rendered
+        assert "ran_clean" in rendered
+        assert "fake-env-1" in rendered
 
-    def _result(self, code: int, err: str = "", out: str = "") -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(args=["x"], returncode=code, stdout=out, stderr=err)
-
-    def test_a_failure_to_spawn_yields_no_evidence(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            lambda *_a, **_k: self._result(2, "error: Failed to spawn: `pyrefly`"),
+    def test_failed_checker_output_is_kept_as_a_verdict(self, tmp_path: Path) -> None:
+        """Exit 1 with stdout diagnostics is ran_failed, not a startup failure."""
+        raw = RawRun(
+            exit_code=1,
+            stdout="a.py:1: error: Incompatible types",
+            stderr="",
+            duration_s=0.2,
         )
-        assert collect_evidence(repo, ("a.py",)) is None
-
-    def test_an_exit_1_failure_with_an_empty_stdout_is_not_a_verdict(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Measured on pyrefly: its fatal errors exit 1 without findings.
-
-        A broken `[tool.pyrefly]` config and a vanished path both exit 1 with
-        the reason on stderr and nothing on stdout, while a real type error puts
-        its diagnostics on stdout. Without this rule a checker that could not
-        run would reach the skeptic labelled as its findings — the failure this
-        whole module exists to prevent.
-        """
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            lambda *_a, **_k: self._result(1, "Fatal configuration error"),
-        )
-        assert collect_evidence(repo, ("a.py",)) is None
-
-    def test_findings_are_kept_because_exit_1_is_a_verdict(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The half that must NOT be dropped, and the reason code beats substring.
-
-        A checker that ran and found something exits 1 and prints text
-        containing the word "error". Classifying on that word would discard the
-        only outputs worth having — every real type error the skeptic is meant
-        to see.
-        """
-        repo = _python_repo(tmp_path)
-        (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            lambda *_a, **_k: self._result(1, out="a.py:1: error: Incompatible types"),
-        )
-        evidence = collect_evidence(repo, ("a.py",))
-        assert evidence is not None
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=[raw, raw])
+        assert evidence.status == "ran_failed"
         assert "Incompatible types" in evidence.output
+        assert evidence.results[0].outcome == "ran_failed"
+        assert evidence.has_verdict()
+
+    def test_exit_one_with_empty_stdout_is_could_not_run(self, tmp_path: Path) -> None:
+        """Measured on pyrefly: fatal config errors exit 1 with stderr only."""
+        raw = RawRun(exit_code=1, stdout="", stderr="Fatal configuration error")
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=[raw, raw])
+        assert evidence.status == "could_not_run"
+        assert not evidence.has_verdict()
+
+    def test_exit_two_is_could_not_run(self, tmp_path: Path) -> None:
+        """A launcher/tool crash is absence, not a failing checker verdict."""
+        raw = RawRun(exit_code=2, stdout="", stderr="error: Failed to spawn `pyrefly`")
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=[raw, raw])
+        assert evidence.status == "could_not_run"
+
+    def test_timeout_is_distinct_and_never_clean(self, tmp_path: Path) -> None:
+        """Timed-out commands carry no exit code and render as absence."""
+        raw = RawRun(exit_code=None, timed_out=True, duration_s=0.4)
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=[raw, raw])
+        assert evidence.status == "timeout"
+        assert evidence.results[0].outcome == "timeout"
+        assert evidence.results[0].exit_code is None
+        assert "timeout" in evidence.render()
+        assert "not a clean result" in evidence.render()
+        assert evidence.has_verdict() is False
+
+    def test_cancelled_is_distinct_and_never_clean(self, tmp_path: Path) -> None:
+        """Cancellation is tracked separately from timeout and could_not_run."""
+        raw = RawRun(exit_code=None, cancelled=True)
+        evidence, sandbox, _factory = _collect(_repo(tmp_path), runs=[raw, raw])
+        assert evidence.status == "cancelled"
+        assert evidence.results[0].outcome == "cancelled"
+        assert "cancelled" in evidence.render()
+        assert "not a clean result" in evidence.render()
+        assert len(sandbox.calls) == 2
+        # A pre-set cancel event prevents even invoking the sandbox.
+        cancel = threading.Event()
+        cancel.set()
+        pre, pre_sandbox, _factory = _collect(_repo(tmp_path / "pre"), runs=[], cancel=cancel)
+        assert pre.status == "cancelled"
+        assert pre_sandbox.calls == []
+        assert len(pre.results) == 2
+        assert all(r.outcome == "cancelled" for r in pre.results)
+
+    def test_all_five_outcomes_aggregate_with_non_clean_precedence(self) -> None:
+        """cancelled > timeout > could_not_run > ran_failed > ran_clean."""
+
+        def rec(outcome: str) -> CommandEvidence:
+            return CommandEvidence(
+                ref="r",
+                kind="test",
+                argv=("x",),
+                command="x",
+                outcome=outcome,  # type: ignore[arg-type]
+            )
+
+        assert aggregate_outcome([rec("ran_clean"), rec("ran_failed")]) == "ran_failed"
+        assert aggregate_outcome([rec("ran_failed"), rec("could_not_run")]) == "could_not_run"
+        assert aggregate_outcome([rec("could_not_run"), rec("timeout")]) == "timeout"
+        assert aggregate_outcome([rec("timeout"), rec("cancelled")]) == "cancelled"
+        assert aggregate_outcome([rec("ran_clean")]) == "ran_clean"
+        assert aggregate_outcome([]) == "could_not_run"
+
+    def test_isolation_not_proven_returns_could_not_run_without_commands(
+        self, tmp_path: Path
+    ) -> None:
+        """A verifier runs only when isolation is proven; otherwise it says so."""
+        evidence, sandbox, factory = _collect(
+            _repo(tmp_path),
+            runs=[],
+            proof=_proof(False, reason="unshare unavailable"),
+        )
+        assert factory.entered == 1
+        assert sandbox.calls == []
+        assert evidence.status == "could_not_run"
+        assert "isolation not proven" in (evidence.reason or "")
+        assert evidence.environment is not None
+        assert evidence.environment.backend == "fake-sandbox"
+
+    def test_a_sandbox_exception_is_could_not_run_not_crash(self, tmp_path: Path) -> None:
+        """An environment failure must not take down the review."""
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=None, error=OSError("boom"))
+        assert evidence.status == "could_not_run"
+        assert "sandbox unavailable" in (evidence.reason or "")
+
+    def test_output_truncation_is_marked(self, tmp_path: Path) -> None:
+        """Truncated output is marked, never silently presented as the whole verdict."""
+        huge = "e" * 40_000
+        raw = RawRun(exit_code=1, stdout=huge, duration_s=0.1)
+        evidence, _sandbox, _factory = _collect(_repo(tmp_path), runs=[raw, raw])
+        assert any(r.truncated for r in evidence.results)
+        rendered = evidence.render()
+        assert "truncated" in rendered.lower()
+        assert len(rendered) < len(huge)
+
+        legacy = Evidence(commands=("check a.py",), output=huge)
+        assert "truncated" in legacy.render().lower()
+
+    def test_one_shared_timeout_budget_for_all_commands(self, tmp_path: Path) -> None:
+        """The budget declines after each command instead of restarting per command."""
+        clean = RawRun(exit_code=0, stdout="ok", duration_s=0.01)
+        _evidence, sandbox, _factory = _collect(_repo(tmp_path), runs=[clean, clean])
+        assert len(sandbox.timeouts) == 2
+        first, second = sandbox.timeouts
+        assert first is not None
+        assert second is not None
+        assert 0 < second <= first <= EVIDENCE_TIMEOUT_S
+
+    def test_custom_repro_command_is_run_and_recorded(self, tmp_path: Path) -> None:
+        """An explicit repro command from trusted config is allowlisted and run."""
+        config = VerifierConfig(
+            commands=(
+                TrustedCommand(
+                    kind="repro",
+                    argv=("/usr/bin/python3", "-c", "raise SystemExit(1)"),
+                ),
+            ),
+        )
+        raw = RawRun(exit_code=1, stdout="reproduced", stderr="", duration_s=0.1)
+        evidence, sandbox, _factory = _collect(_repo(tmp_path), runs=[raw], config=config)
+        assert sandbox.calls[0][0] == "/usr/bin/python3"
+        assert evidence.status == "ran_failed"
+        assert evidence.results[0].kind == "repro"
+
+    def test_full_suite_is_opt_in_and_runs_without_selected_tests(self, tmp_path: Path) -> None:
+        """Default selection is targeted; full suite needs the explicit opt-in."""
+        repo = _repo(tmp_path, test_files=("tests/test_a.py",))
+        raw = RawRun(exit_code=0, stdout="ok")
+        default_config = VerifierConfig()
+        evidence, sandbox, _factory = _collect(repo, runs=[raw, raw, raw], config=default_config)
+        assert any("tests/test_a.py" in c for c in sandbox.calls)
+        assert evidence.status == "ran_clean"
+
+        full_config = VerifierConfig(full_suite=True)
+        evidence_full, sandbox_full, _factory = _collect(
+            repo, runs=[raw, raw, raw], config=full_config
+        )
+        test_call = next(c for c in sandbox_full.calls if "pytest" in c)
+        assert "tests/test_a.py" not in test_call
+        assert "--" not in test_call or test_call[-1] == "-q"
+        assert evidence_full.status == "ran_clean"
+        assert all("--" in c or "pytest" in c for c in sandbox_full.calls)
+
+    def test_env_config_parses_full_suite_timeout_and_repro(self) -> None:
+        """Trusted operator env is parsed into config; bad values degrade safely."""
+        config = verifier_config_from_env(
+            {
+                FULL_SUITE_FLAG: "1",
+                TIMEOUT_FLAG: "5",
+                REPRO_COMMAND_FLAG: "python3 -c 'print(1)'",
+            }
+        )
+        assert config.full_suite is True
+        assert config.timeout_s == 5.0
+        assert config.repro_command == ("python3", "-c", "print(1)")
+        default = verifier_config_from_env({TIMEOUT_FLAG: "nope"})
+        assert default.timeout_s == float(EVIDENCE_TIMEOUT_S)
+        assert default.full_suite is False
 
 
-def test_the_timeout_is_one_budget_for_all_checkers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The constant says "for all checkers together", so the code must mean it.
+class TestEvidenceForFlag:
+    """The optional stage is off unless explicitly enabled."""
 
-    It did not: the full timeout was handed to each command, making the real
-    ceiling `len(commands) * EVIDENCE_TIMEOUT_S`. Documentation describing a
-    design the code does not implement is the defect shape this branch keeps
-    finding; here gemini found it in mine.
-    """
-    repo = _python_repo(tmp_path)
-    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-    seen: list[float] = []
+    @pytest.mark.asyncio
+    async def test_absent_flag_yields_none(self, tmp_path: Path) -> None:
+        """Default behaviour is unchanged: no stage, no evidence."""
+        assert await evidence_for(_Collector(tmp_path), {}) is None
 
-    def record(*_a: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        seen.append(float(kwargs["timeout"]))  # type: ignore[arg-type]
-        return subprocess.CompletedProcess(args=["x"], returncode=0, stdout="ok", stderr="")
+    @pytest.mark.parametrize("value", ["", "0", "true", "yes", " ", "on"])
+    @pytest.mark.asyncio
+    async def test_only_the_literal_1_enables_it(self, tmp_path: Path, value: str) -> None:
+        """A near-miss must not half-enable it."""
+        assert await evidence_for(_Collector(tmp_path), {EVIDENCE_FLAG: value}) is None
 
-    monkeypatch.setattr(subprocess, "run", record)
-    assert collect_evidence(repo, ("a.py",)) is not None
-    assert len(seen) == 2
-    assert seen[1] <= seen[0], f"the second checker got no less budget than the first: {seen}"
-    assert seen[0] <= EVIDENCE_TIMEOUT_S
+    @pytest.mark.asyncio
+    async def test_flag_on_reaches_the_collector_and_returns_evidence(self, tmp_path: Path) -> None:
+        """With the flag on, even a could_not_run is Evidence, not None."""
+        repo = _repo(tmp_path, toolchain=False)
+        factory = _FakeFactory(_FakeSandbox())
+        evidence = await evidence_for(
+            _Collector(repo), {EVIDENCE_FLAG: "1"}, sandbox_factory=factory
+        )
+        assert evidence is not None
+        assert evidence.status == "could_not_run"
+
+    @pytest.mark.asyncio
+    async def test_flag_on_runs_with_fake_sandbox(self, tmp_path: Path) -> None:
+        """The async seam delegates to the verifier and returns structured evidence."""
+        clean = RawRun(exit_code=0, stdout="Success", duration_s=0.01)
+        evidence = await evidence_for(
+            _Collector(_repo(tmp_path)),
+            {EVIDENCE_FLAG: "1"},
+            sandbox_factory=_FakeFactory(_FakeSandbox([clean, clean])),
+        )
+        assert evidence is not None
+        assert evidence.status == "ran_clean"
+        assert any("pyrefly" in c for c in evidence.commands)
 
 
-def test_the_real_command_line_works_against_this_repository() -> None:
-    """One end-to-end run with no mocking, because the rest of this file mocks.
+class _Collector:
+    """Minimal SourceCollector stand-in for `evidence_for`."""
 
-    Every other success case fakes `subprocess.run`, which proves the plumbing
-    and nothing about whether `uv run --frozen pyrefly check -- <path>` is a
-    command these tools accept. A wrong flag would pass all of them and fail
-    only in production — and it would fail *quietly*, since a checker that
-    cannot run now yields None rather than an error.
+    def __init__(self, project_root: Path, changed: tuple[str, ...] = ("a.py",)) -> None:
+        """Set root and changed-file list."""
+        self.project_root = project_root
+        self._changed = changed
 
-    Run against the repository itself, the one place the toolchain is installed
-    and a lockfile exists. It is also the environment `guardian.yml` reviews in.
-    """
-    evidence = collect_evidence(REPO_ROOT, ("src/cgis/guardian/evidence.py",))
-    assert evidence is not None, (
-        "the real checkers produced no evidence — either the command line is "
-        "wrong or the toolchain is missing, and both are silent in production"
-    )
-    assert any("pyrefly" in c for c in evidence.commands)
-    assert any("ruff" in c for c in evidence.commands)
-    assert " -- " in evidence.commands[0]
+    def get_changed_source_files(self) -> list[str]:
+        """Return the configured changed files."""
+        return list(self._changed)
+
+
+class TestTestSelection:
+    """Test selection follows changed files and the import graph first."""
+
+    def test_changed_test_file_is_selected(self, tmp_path: Path) -> None:
+        """A changed test file is run directly."""
+        repo = _repo(tmp_path, test_files=("tests/test_a.py",))
+        selection = select_tests(
+            repo,
+            ["tests/test_a.py"],
+            graph_db=None,
+            source_root="src",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert selection.files == ("tests/test_a.py",)
+        assert selection.reason == "changed-tests"
+
+    def test_name_and_import_scan_selects_linked_tests(self, tmp_path: Path) -> None:
+        """Without a graph, a test whose name/import mentions the module is selected."""
+        repo = tmp_path
+        (repo / "src").mkdir()
+        (repo / "src/foo.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+        (repo / "tests").mkdir()
+        (repo / "tests/test_foo.py").write_text(
+            "from src.foo import f\n\ndef test_f():\n    assert f() == 1\n",
+            encoding="utf-8",
+        )
+        (repo / "tests/test_unrelated.py").write_text(
+            "def test_x():\n    assert True\n", encoding="utf-8"
+        )
+        selection = select_tests(
+            repo,
+            ["src/foo.py"],
+            graph_db=None,
+            source_root="src",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert "tests/test_foo.py" in selection.files
+        assert "tests/test_unrelated.py" not in selection.files
+        assert "src/foo.py" in selection.covered_files
+        assert selection.reason == "name-match"
+
+    def test_graph_edges_select_importing_tests(self, tmp_path: Path) -> None:
+        """A graph.db edge from a test node to a changed node drives selection."""
+        repo = _repo(tmp_path)
+        db = tmp_path / "graph.db"
+        source = Node(
+            id="app.f",
+            type=NodeType.FUNCTION,
+            name="f",
+            file_path="a.py",
+            start_line=1,
+            end_line=2,
+        )
+        test = Node(
+            id="tests.test_app.test_f",
+            type=NodeType.FUNCTION,
+            name="test_f",
+            file_path="tests/test_app.py",
+            start_line=1,
+            end_line=2,
+            is_test=True,
+        )
+        edge = Edge(
+            id="e1",
+            source=test.id,
+            target=source.id,
+            type=EdgeType.IMPORTS,
+        )
+        (repo / "tests").mkdir(exist_ok=True)
+        (repo / "tests/test_app.py").write_text(
+            "def test_f():\n    assert True\n", encoding="utf-8"
+        )
+        with SQLiteStore(str(db)) as store:
+            store.save_graph([source, test], [edge])
+        selection = select_tests(
+            repo,
+            ["a.py"],
+            graph_db=db,
+            source_root="",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert selection.files == ("tests/test_app.py",)
+        assert selection.reason == "import-graph"
+        assert "a.py" in selection.covered_files
+
+    def test_no_targeted_tests_is_none_and_full_suite_is_explicit(self, tmp_path: Path) -> None:
+        """No matching test is a distinct selection reason, not a full run."""
+        repo = _repo(tmp_path)
+        none = select_tests(
+            repo,
+            ["a.py"],
+            graph_db=None,
+            source_root="src",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert none.reason == "none"
+        assert none.files == ()
+        full = select_tests(
+            repo,
+            ["a.py"],
+            graph_db=None,
+            source_root="src",
+            full_suite=True,
+            max_test_files=10,
+        )
+        assert full.reason == "full-suite"
+        assert full.files == ()
+        assert full.covered_files == ("a.py",)
+
+    def test_targeted_selection_is_capped(self, tmp_path: Path) -> None:
+        """The targeted set is bounded; the rest needs the full-suite opt-in."""
+        for index in range(4):
+            (tmp_path / f"test_mod{index}.py").write_text(
+                "def test_x():\n    assert True\n", encoding="utf-8"
+            )
+        (tmp_path / "mod.py").write_text("def x():\n    return 1\n", encoding="utf-8")
+        selection = select_tests(
+            tmp_path,
+            ["mod.py"],
+            graph_db=None,
+            source_root="",
+            full_suite=False,
+            max_test_files=2,
+        )
+        assert len(selection.files) == 2
+
+
+class TestEvidenceGatedFindings:
+    """Findings carry evidence_kind/repro_command/evidence_ref and confidence gates."""
+
+    def _record(self, **overrides: object) -> CommandEvidence:
+        base: dict[str, object] = {
+            "ref": "ev-ref-1",
+            "kind": "test",
+            "argv": ("python", "-m", "pytest", "tests/test_a.py"),
+            "command": "python -m pytest tests/test_a.py",
+            "outcome": "ran_failed",
+            "exit_code": 1,
+            "stdout": "FAILED tests/test_a.py",
+            "duration_s": 0.2,
+            "files": ("a.py",),
+        }
+        base.update(overrides)
+        return CommandEvidence(**base)
+
+    def test_failing_targeted_test_raises_confidence_and_annotates(self) -> None:
+        """A failing targeted test backs a finding and raises confidence (capped)."""
+        evidence = Evidence(
+            commands=(self._record().command,),
+            results=(self._record(),),
+            status="ran_failed",
+            environment=EnvironmentIdentity(backend="fake", identity="id"),
+        )
+        annotated = annotate_findings([_FINDING], evidence)
+        assert annotated[0].evidence_kind == "test"
+        assert annotated[0].repro_command == self._record().command
+        assert annotated[0].evidence_ref == "ev-ref-1"
+        assert annotated[0].confidence == min(100, _FINDING.confidence + EVIDENCE_CONFIDENCE_BONUS)
+        high = _FINDING.model_copy(update={"confidence": 99})
+        assert annotate_findings([high], evidence)[0].confidence == 100
+
+    def test_reproduction_takes_priority_over_test(self) -> None:
+        """Explicit reproduction outranks a targeted test for the same finding."""
+        test_rec = self._record(ref="test-ref")
+        repro_rec = self._record(ref="repro-ref", kind="repro", command="python repro.py")
+        evidence = Evidence(results=(test_rec, repro_rec), status="ran_failed")
+        annotated = annotate_findings([_FINDING], evidence)
+        assert annotated[0].evidence_kind == "repro"
+        assert annotated[0].repro_command == "python repro.py"
+        assert annotated[0].evidence_ref == "repro-ref"
+
+    def test_typecheck_evidence_requires_matching_output_and_no_boost(self) -> None:
+        """Typecheck/lint output backs only a finding its diagnostics name."""
+        record = self._record(
+            kind="typecheck",
+            ref="tc-ref",
+            command="pyrefly check -- a.py",
+            stdout="a.py:1: error: Incompatible types",
+            files=("a.py",),
+        )
+        evidence = Evidence(results=(record,), status="ran_failed")
+        annotated = annotate_findings([_FINDING], evidence)[0]
+        assert annotated.evidence_kind == "typecheck"
+        assert annotated.evidence_ref == "tc-ref"
+        assert annotated.confidence == _FINDING.confidence
+        mismatch = _FINDING.model_copy(update={"file": "b.py"})
+        assert annotate_findings([mismatch], evidence)[0].evidence_kind == "static"
+
+    def test_clean_timeout_and_could_not_run_never_back_a_finding(self) -> None:
+        """Non-failing outcomes leave findings static and are never dropped."""
+        for outcome in ("ran_clean", "could_not_run", "timeout", "cancelled"):
+            record = self._record(outcome=outcome, exit_code=0 if outcome == "ran_clean" else None)
+            evidence = Evidence(results=(record,), status=outcome)  # type: ignore[arg-type]
+            finding = _FINDING
+            annotated = annotate_findings([finding], evidence)
+            assert len(annotated) == 1
+            assert annotated[0].evidence_kind == "static"
+            assert annotated[0].repro_command is None
+            assert annotated[0].evidence_ref is None
+            assert annotated[0].confidence == finding.confidence
+
+    def test_finding_on_other_file_is_static(self) -> None:
+        """A failing test covering a.py does not back a finding on b.py."""
+        evidence = Evidence(results=(self._record(),), status="ran_failed")
+        other = _FINDING.model_copy(update={"file": "b.py"})
+        assert annotate_findings([other], evidence)[0].evidence_kind == "static"
+
+    def test_apply_evidence_sets_status_and_note(self) -> None:
+        """apply_evidence carries verifier status and absence reason into the result."""
+        failed = Evidence(results=(self._record(),), status="ran_failed", environment=None)
+        result = apply_evidence(ReviewResult(findings=[_FINDING], summary="s"), failed)
+        assert result.verifier_status == "ran_failed"
+        assert result.findings[0].evidence_kind == "test"
+
+        could_not = Evidence(status="could_not_run", reason="isolation not proven")
+        result2 = apply_evidence(ReviewResult(findings=[_FINDING], summary="s"), could_not)
+        assert result2.verifier_status == "could_not_run"
+        assert result2.verifier_note == "isolation not proven"
+        assert result2.findings[0].evidence_kind == "static"
+        assert apply_evidence(ReviewResult(findings=[], summary="s"), None).verifier_status == "off"
+
+    def test_render_shows_evidence_fields_without_changing_static_defaults(self) -> None:
+        """Only annotated findings add an Evidence line; old findings render unchanged."""
+        annotated = _FINDING.model_copy(
+            update={
+                "evidence_kind": "test",
+                "repro_command": "pytest tests/test_a.py",
+                "evidence_ref": "ev-ref-1",
+            }
+        )
+        text = render_finding(annotated)
+        assert "Evidence: test" in text
+        assert "pytest tests/test_a.py" in text
+        assert "ev-ref-1" in text
+        assert "Evidence:" not in render_finding(_FINDING)
+
+
+class TestPromptAndRenderOutcomes:
+    """The skeptic and report must distinguish absence from a clean verdict."""
+
+    def test_could_not_run_evidence_is_presented_as_absence_not_clean(self) -> None:
+        """A verifier that could not run uses the no-evidence verdict directive."""
+        evidence = Evidence(
+            status="could_not_run",
+            reason="isolation not proven",
+            environment=EnvironmentIdentity(backend="fake", identity="x"),
+        )
+        prompt = build_judgement_prompt(_FINDING, "@@ -1 +1 @@\n+x", evidence=evidence)
+        assert "NO CHECKER OUTPUT IS AVAILABLE" in prompt
+        assert "PRODUCED NO VERDICT" in prompt
+        assert "Mark it 'uncertain'." in " ".join(prompt.split())
+        assert "never a clean result" in prompt
+        assert "WHAT THIS REPOSITORY'S OWN CHECKERS REPORT" not in prompt
+
+    def test_timeout_evidence_is_not_presented_as_a_checker_verdict(self) -> None:
+        """Timeout/cancelled also take the no-verdict branch."""
+        for status in ("timeout", "cancelled"):
+            evidence = Evidence(status=status, reason="timed out")  # type: ignore[arg-type]
+            prompt = build_judgement_prompt(_FINDING, "", evidence=evidence)
+            assert "PRODUCED NO VERDICT" in prompt
+            assert "never a clean result" in prompt
+
+    def test_verdict_evidence_carries_status_rules(self) -> None:
+        """A command record renders its outcome and states the non-refutation rules."""
+        record = CommandEvidence(
+            ref="r",
+            kind="test",
+            argv=("pytest", "tests/test_a.py"),
+            command="pytest tests/test_a.py",
+            outcome="ran_failed",
+            exit_code=1,
+            stdout="FAILED tests/test_a.py::test_x",
+            duration_s=0.1,
+            files=("a.py",),
+        )
+        evidence = Evidence(
+            results=(record,),
+            status="ran_failed",
+            environment=EnvironmentIdentity(backend="fake", identity="env1"),
+        )
+        prompt = build_judgement_prompt(_FINDING, "", evidence=evidence)
+        assert "ran_failed" in prompt
+        assert "pytest tests/test_a.py" in prompt
+        flat = " ".join(prompt.split()).lower()
+        assert "failing targeted test" in flat
+        assert "flaky" in flat
+        assert "not a clean result" in prompt.lower()
+        assert "only" in prompt.lower()
+
+    def test_evidence_render_has_truncation_marker_and_environment(self) -> None:
+        """Rendering never silently truncates and names environment identity."""
+        record = CommandEvidence(
+            ref="r",
+            kind="typecheck",
+            argv=("pyrefly",),
+            command="pyrefly check -- a.py",
+            outcome="ran_failed",
+            exit_code=1,
+            stdout="x" * (MAX_EVIDENCE_CHARS + 50),
+            duration_s=0.2,
+            truncated=True,
+        )
+        evidence = Evidence(
+            results=(record,),
+            status="ran_failed",
+            environment=EnvironmentIdentity(backend="fake", identity="env1"),
+        )
+        rendered = evidence.render()
+        assert "truncated" in rendered.lower()
+        assert "env1" in rendered
+        assert "pyrefly check -- a.py" in rendered
+
+    def test_report_does_not_render_failed_verifier_as_clean_lgtm(self) -> None:
+        """Empty findings + non-clean verifier status is never the clean LGTM line."""
+        for status in ("could_not_run", "timeout", "cancelled"):
+            result = ReviewResult(
+                findings=[],
+                summary="checked",
+                verifier_status=status,  # type: ignore[arg-type]
+                verifier_note="reason",
+            )
+            text = render_report(result)
+            assert "LGTM" not in text
+            assert "not a verified-clean result" in text
+            assert status in text
+        failed = ReviewResult(findings=[], summary="checked", verifier_status="ran_failed")
+        failed_text = render_report(failed)
+        assert "LGTM" not in failed_text
+        assert "not a clean result" in failed_text
+        clean = ReviewResult(findings=[], summary="checked", verifier_status="ran_clean")
+        assert render_report(clean).startswith("LGTM — no defects found in this diff.")
+        assert "Execution verifier ran its scheduled commands clean." in render_report(clean)
+
+
+def test_the_logging_names_each_outcome(tmp_path: Path) -> None:
+    """Activation and refusal are logged, not silent."""
+    with capture_logs() as logs:
+        collect_evidence(_repo(tmp_path, pyproject=False), ("a.py",))
+    text = " ".join(str(v) for entry in logs for v in entry.values()).lower()
+    assert "pyproject" in text
+
+    with capture_logs() as logs:
+        collect_evidence(_repo(tmp_path / "x", toolchain=False), ("a.py",))
+    text = " ".join(str(v) for entry in logs for v in entry.values()).lower()
+    assert "could not run" in text or "toolchain missing" in text

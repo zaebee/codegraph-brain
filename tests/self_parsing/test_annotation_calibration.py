@@ -103,7 +103,13 @@ _GraphData = tuple[SQLiteStore, list[Node], list[Edge]]
 # src/cgis/guardian/context_requests.py, cgis/query/context/lookup.py and their use in
 # src/cgis/guardian/chunked.py. Name band re-centred on 349 at the user's decision;
 # tolerance unchanged.
-_EXPECTED_ANNOTATION_REFERENCES = 1228
+# Re-measured 2026-12-23 on the #786 execution-verifier branch (fresh ingest,
+# fixture's pipeline): main 969f566 held 1228 annotation references, and the
+# sandbox/evidence/verifier API adds 109 (1337) — every one in a signature it
+# adds or moves in src/cgis/guardian/{evidence,sandbox,findings,render,runner}.py
+# and the new src/cgis/query/test_selection.py. Annotation band re-centred on
+# the branch measurement; names unchanged (349, within 349±25).
+_EXPECTED_ANNOTATION_REFERENCES = 1337
 _EXPECTED_NAME_REFERENCES = 349
 _TOLERANCE = 60  # ~10% of the annotation band: ordinary code churn, not a lost source
 _NAME_REF_TOLERANCE = 25  # the name-reference band is smaller, so its band is too

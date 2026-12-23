@@ -162,7 +162,7 @@ def evidence_for_pr(truth: GroundTruth, diff: str, repo_root: Path) -> Evidence 
     nothing for it either.
     """
     with worktree_at(truth.head, repo_root) as tree:
-        return collect_evidence(tree, changed_files(diff))
+        return collect_evidence(tree, changed_files(diff), toolchain_root=repo_root)
 
 
 async def judge_one(

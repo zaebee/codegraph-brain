@@ -199,7 +199,7 @@ def _evidence_at_head(head: str, diff: str, repo_root: Path) -> Evidence | None:
     than for going without.
     """
     with worktree_at(head, repo_root) as tree:
-        return collect_evidence(tree, changed_files(diff))
+        return collect_evidence(tree, changed_files(diff), toolchain_root=repo_root)
 
 
 async def _judge_recording(

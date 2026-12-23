@@ -1,0 +1,4821 @@
+{
+  "generated_at": "2026-12-23T03:23:25.695482+00:00",
+  "fixtures": [
+    {
+      "pr": 122,
+      "head": "27ccbcc4a62358298b02cf97860dd1bf046807dd",
+      "base": "33c31455f9f3914b5542dfcd94c42a10b8482b2d",
+      "status": "could_not_run",
+      "reason": "no changed eligible file inside the repository",
+      "environment": null,
+      "commands": []
+    },
+    {
+      "pr": 140,
+      "head": "d6b7eb6c84e893684721df652d0938e6621e3da6",
+      "base": "d4a89bd3d46a411b2cdf30655793d2586ed411d8",
+      "status": "ran_failed",
+      "reason": null,
+      "environment": {
+        "backend": "linux-user-namespace-chroot",
+        "identity": "fefde9fecae5cfcc",
+        "checks": [
+          "fresh_pid_namespace",
+          "uid_mapped_not_host_root",
+          "host_home_marker_hidden",
+          "host_outside_marker_hidden",
+          "network_namespace_isolated",
+          "workspace_is_disposable_copy",
+          "environment_scrubbed",
+          "cpu_limit_active",
+          "memory_limit_active",
+          "disk_limit_active"
+        ]
+      },
+      "commands": [
+        {
+          "kind": "typecheck",
+          "outcome": "ran_failed",
+          "exit_code": 1,
+          "duration_s": 0.63,
+          "truncated": false,
+          "command": ".venv/bin/python -m pyrefly check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py src/cgis/query/fingerprint.py tests/unit/test_cli.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_gen_ideal_graph.py tests/unit/test_patterns_yaml.py",
+          "reason": null,
+          "files": 9
+        },
+        {
+          "kind": "lint",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 0.1314,
+          "truncated": false,
+          "command": ".venv/bin/python -m ruff check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py src/cgis/query/fingerprint.py tests/unit/test_cli.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_gen_ideal_graph.py tests/unit/test_patterns_yaml.py",
+          "reason": null,
+          "files": 9
+        },
+        {
+          "kind": "test",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 2.0175,
+          "truncated": false,
+          "command": ".venv/bin/python -m pytest -q tests/unit/test_cli.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_gen_ideal_graph.py tests/unit/test_patterns_yaml.py",
+          "reason": null,
+          "files": 5
+        }
+      ]
+    },
+    {
+      "pr": 141,
+      "head": "176569e6a9a11044eb7844856ded3dd7c390cd47",
+      "base": "74fe052a70c29cce23aa8c64a4a8af34986df2b4",
+      "status": "ran_clean",
+      "reason": null,
+      "environment": {
+        "backend": "linux-user-namespace-chroot",
+        "identity": "fefde9fecae5cfcc",
+        "checks": [
+          "fresh_pid_namespace",
+          "uid_mapped_not_host_root",
+          "host_home_marker_hidden",
+          "host_outside_marker_hidden",
+          "network_namespace_isolated",
+          "workspace_is_disposable_copy",
+          "environment_scrubbed",
+          "cpu_limit_active",
+          "memory_limit_active",
+          "disk_limit_active"
+        ]
+      },
+      "commands": [
+        {
+          "kind": "typecheck",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 0.5674,
+          "truncated": false,
+          "command": ".venv/bin/python -m pyrefly check -- src/cgis/query/fingerprint.py tests/self_parsing/conftest.py tests/self_parsing/test_drift.py tests/unit/test_fingerprint.py",
+          "reason": null,
+          "files": 4
+        },
+        {
+          "kind": "lint",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 0.1078,
+          "truncated": false,
+          "command": ".venv/bin/python -m ruff check -- src/cgis/query/fingerprint.py tests/self_parsing/conftest.py tests/self_parsing/test_drift.py tests/unit/test_fingerprint.py",
+          "reason": null,
+          "files": 4
+        },
+        {
+          "kind": "test",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 1.2068,
+          "truncated": false,
+          "command": ".venv/bin/python -m pytest -q tests/self_parsing/test_drift.py tests/unit/test_fingerprint.py",
+          "reason": null,
+          "files": 2
+        }
+      ]
+    },
+    {
+      "pr": 142,
+      "head": "b545a883d8747b3e65581ccb3d73d9c74295721e",
+      "base": "74fe052a70c29cce23aa8c64a4a8af34986df2b4",
+      "status": "could_not_run",
+      "reason": "no changed eligible file inside the repository",
+      "environment": null,
+      "commands": []
+    },
+    {
+      "pr": 143,
+      "head": "8b1926273f1f14640c34c8658c3f0737b4209e34",
+      "base": "aac47113d0fdb5ef2ffa9aed6c0c6d50aac3d792",
+      "status": "ran_clean",
+      "reason": null,
+      "environment": {
+        "backend": "linux-user-namespace-chroot",
+        "identity": "fefde9fecae5cfcc",
+        "checks": [
+          "fresh_pid_namespace",
+          "uid_mapped_not_host_root",
+          "host_home_marker_hidden",
+          "host_outside_marker_hidden",
+          "network_namespace_isolated",
+          "workspace_is_disposable_copy",
+          "environment_scrubbed",
+          "cpu_limit_active",
+          "memory_limit_active",
+          "disk_limit_active"
+        ]
+      },
+      "commands": [
+        {
+          "kind": "typecheck",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 0.6209,
+          "truncated": false,
+          "command": ".venv/bin/python -m pyrefly check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py tests/self_parsing/test_architecture.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_patterns_yaml.py",
+          "reason": null,
+          "files": 7
+        },
+        {
+          "kind": "lint",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 0.0999,
+          "truncated": false,
+          "command": ".venv/bin/python -m ruff check -- scripts/gen_ideal_graph.py src/cgis/cli.py src/cgis/query/drift.py tests/self_parsing/test_architecture.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_patterns_yaml.py",
+          "reason": null,
+          "files": 7
+        },
+        {
+          "kind": "test",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 2.013,
+          "truncated": false,
+          "command": ".venv/bin/python -m pytest -q tests/self_parsing/test_architecture.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_patterns_yaml.py",
+          "reason": null,
+          "files": 4
+        }
+      ]
+    },
+    {
+      "pr": 144,
+      "head": "30d616681938d3a7effcaa09e395f05de3e12d87",
+      "base": "d9ca22a64aa83c0764710acd7a40c6284bb773ed",
+      "status": "ran_clean",
+      "reason": null,
+      "environment": {
+        "backend": "linux-user-namespace-chroot",
+        "identity": "fefde9fecae5cfcc",
+        "checks": [
+          "fresh_pid_namespace",
+          "uid_mapped_not_host_root",
+          "host_home_marker_hidden",
+          "host_outside_marker_hidden",
+          "network_namespace_isolated",
+          "workspace_is_disposable_copy",
+          "environment_scrubbed",
+          "cpu_limit_active",
+          "memory_limit_active",
+          "disk_limit_active"
+        ]
+      },
+      "commands": [
+        {
+          "kind": "typecheck",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 0.7673,
+          "truncated": false,
+          "command": ".venv/bin/python -m pyrefly check -- src/cgis/cli.py src/cgis/core/models.py src/cgis/query/drift.py src/cgis/query/fingerprint.py src/cgis/query/quotient.py src/cgis/query/triads.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_patterns_yaml.py tests/unit/test_quotient.py tests/unit/test_triads.py",
+          "reason": null,
+          "files": 12
+        },
+        {
+          "kind": "lint",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 0.1513,
+          "truncated": false,
+          "command": ".venv/bin/python -m ruff check -- src/cgis/cli.py src/cgis/core/models.py src/cgis/query/drift.py src/cgis/query/fingerprint.py src/cgis/query/quotient.py src/cgis/query/triads.py tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_patterns_yaml.py tests/unit/test_quotient.py tests/unit/test_triads.py",
+          "reason": null,
+          "files": 12
+        },
+        {
+          "kind": "test",
+          "outcome": "ran_clean",
+          "exit_code": 0,
+          "duration_s": 1.7806,
+          "truncated": false,
+          "command": ".venv/bin/python -m pytest -q tests/self_parsing/test_drift.py tests/unit/test_drift.py tests/unit/test_fingerprint.py tests/unit/test_patterns_yaml.py tests/unit/test_quotient.py",
+          "reason": null,
+          "files": 5
+        }
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.18181818181818182,
+        "precision": 0.6666666666666666,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.18181818181818182,
+        "precision": 0.6666666666666666,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 0.3333333333333333,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 0.3333333333333333,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.18181818181818182,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.18181818181818182,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 4,
+      "visible": 4,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 0.25,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 0.25,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 1,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 4,
+      "visible": 4,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 0.25,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 0.25,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 4,
+      "visible": 4,
+      "before": {
+        "recall": 0.18181818181818182,
+        "precision": 0.5,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.18181818181818182,
+        "precision": 0.5,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 1,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 2,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.18181818181818182,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.18181818181818182,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.18181818181818182,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.18181818181818182,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 4,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "mistral-medium-latest",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "file-container-regression",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 4,
+      "visible": 2,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 0.5,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 0.5,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 11,
+      "visible": 5,
+      "before": {
+        "recall": 0.09090909090909091,
+        "precision": 0.2,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.09090909090909091,
+        "precision": 0.2,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 11
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 14,
+      "visible": 8,
+      "before": {
+        "recall": 0.18181818181818182,
+        "precision": 0.25,
+        "noise": 6,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.18181818181818182,
+        "precision": 0.25,
+        "noise": 6,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-center-topleft",
+          "dagre-pos-null",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 14
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 122,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 14,
+      "visible": 10,
+      "before": {
+        "recall": 0.18181818181818182,
+        "precision": 0.2,
+        "noise": 8,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "after": {
+        "recall": 0.18181818181818182,
+        "precision": 0.2,
+        "noise": 8,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dagre-pos-null",
+          "layout-direction-constant",
+          "sort-instability",
+          "dangling-edges",
+          "container-zorder",
+          "run-async-unnecessary",
+          "namespace-dedup",
+          "bbox-find-perf",
+          "redundant-casts"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 14
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 5,
+      "visible": 5,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 5,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 5,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 5
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 1,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 2,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.06666666666666667,
+        "precision": 0.3333333333333333,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.06666666666666667,
+        "precision": 0.3333333333333333,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.06666666666666667,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.06666666666666667,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.06666666666666667,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.06666666666666667,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 1,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "typecheck": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "mistral-medium-latest",
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.06666666666666667,
+        "precision": 0.3333333333333333,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.06666666666666667,
+        "precision": 0.3333333333333333,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 7,
+      "visible": 3,
+      "before": {
+        "recall": 0.13333333333333333,
+        "precision": 0.6666666666666666,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint"
+        ]
+      },
+      "after": {
+        "recall": 0.13333333333333333,
+        "precision": 0.6666666666666666,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 7
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 8,
+      "visible": 6,
+      "before": {
+        "recall": 0.06666666666666667,
+        "precision": 0.16666666666666666,
+        "noise": 5,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.06666666666666667,
+        "precision": 0.16666666666666666,
+        "noise": 5,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 8
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 5,
+      "visible": 4,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "zero-division-eff-total",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "missing-drift-output-format",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint",
+          "cognitive-complexity-score"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 5
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 22,
+      "visible": 22,
+      "before": {
+        "recall": 0.4,
+        "precision": 0.2727272727272727,
+        "noise": 16,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "drift-no-try-except",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint"
+        ]
+      },
+      "after": {
+        "recall": 0.4,
+        "precision": 0.2727272727272727,
+        "noise": 16,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "drift-no-try-except",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 22
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 140,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 22,
+      "visible": 14,
+      "before": {
+        "recall": 0.2,
+        "precision": 0.21428571428571427,
+        "noise": 11,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint"
+        ]
+      },
+      "after": {
+        "recall": 0.2,
+        "precision": 0.21428571428571427,
+        "noise": 11,
+        "ambiguous_hits": 0,
+        "missed": [
+          "dag-bfs-wrong-visited",
+          "dag-bfs-wrong-visited-depth",
+          "nondeterministic-set-traversal",
+          "count-routers-on-squared",
+          "fingerprint-extractor-no-cache",
+          "yaml-none-dict-drift-init",
+          "keyerror-unknown-pattern",
+          "weights-keyerror-custom-yaml",
+          "drift-no-try-except",
+          "yaml-safe-load-none-gen-ideal",
+          "float-equality-test-drift",
+          "float-equality-test-fingerprint"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 22
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 1,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 1,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 2,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "mistral-medium-latest",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 4,
+      "visible": 4,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 4,
+      "visible": 2,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 141,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.5,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.5,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 2,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 2,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 1,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 2,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 3,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 3,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 3,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 3,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 2,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "mistral-medium-latest",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 1,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 142,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 3,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 3,
+        "missed": [
+          "cosine-component-masking",
+          "cosine-oq2"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 1,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 2,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "mistral-medium-latest",
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 6,
+      "visible": 4,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 6
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 3,
+      "visible": 3,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 3,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 3
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 5,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "params-mapping-domain",
+          "params-mapping-template",
+          "confidence-discount-clip",
+          "selected-domains-profile",
+          "cognitive-complexity-score",
+          "cognitive-complexity-test-patterns-yaml"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 5
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 28,
+      "visible": 28,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.21428571428571427,
+        "noise": 22,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.21428571428571427,
+        "noise": 22,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 28
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": "codestral-latest",
+      "findings": 28,
+      "visible": 28,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.21428571428571427,
+        "noise": 22,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.21428571428571427,
+        "noise": 22,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 28
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 143,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 28,
+      "visible": 21,
+      "before": {
+        "recall": 1.0,
+        "precision": 0.2857142857142857,
+        "noise": 15,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "after": {
+        "recall": 1.0,
+        "precision": 0.2857142857142857,
+        "noise": 15,
+        "ambiguous_hits": 0,
+        "missed": []
+      },
+      "evidence_kinds": {
+        "static": 28
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 1,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 2,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": null,
+      "findings": 1,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 1,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 1
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-3.5-flash",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "mistral-medium-latest",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 2,
+      "visible": 2,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 2,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 4,
+      "visible": 4,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 4,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 4
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 1,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 2,
+      "visible": 1,
+      "before": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 0.0,
+        "noise": 0,
+        "ambiguous_hits": 1,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 2
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 2,
+      "model": "gemini-2.5-flash",
+      "skeptic_model": "gemini-3.5-flash",
+      "findings": 0,
+      "visible": 0,
+      "before": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.0,
+        "precision": 1.0,
+        "noise": 0,
+        "ambiguous_hits": 0,
+        "missed": [
+          "yaml-mapping-guard-ideal-layer",
+          "yaml-mapping-guard-layers-for",
+          "yaml-mapping-guard-triad-weights",
+          "triad-census-cognitive-complexity",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {},
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": null,
+      "findings": 20,
+      "visible": 20,
+      "before": {
+        "recall": 0.6,
+        "precision": 0.15,
+        "noise": 8,
+        "ambiguous_hits": 9,
+        "missed": [
+          "yaml-mapping-guard-triad-weights",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.6,
+        "precision": 0.15,
+        "noise": 8,
+        "ambiguous_hits": 9,
+        "missed": [
+          "yaml-mapping-guard-triad-weights",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 20
+      },
+      "confidence_raised": 0
+    },
+    {
+      "pr": 144,
+      "run": 0,
+      "model": "mistral-medium-latest",
+      "skeptic_model": "gemini-2.5-flash",
+      "findings": 20,
+      "visible": 11,
+      "before": {
+        "recall": 0.6,
+        "precision": 0.2727272727272727,
+        "noise": 5,
+        "ambiguous_hits": 3,
+        "missed": [
+          "yaml-mapping-guard-triad-weights",
+          "float-equality-in-tests"
+        ]
+      },
+      "after": {
+        "recall": 0.6,
+        "precision": 0.2727272727272727,
+        "noise": 5,
+        "ambiguous_hits": 3,
+        "missed": [
+          "yaml-mapping-guard-triad-weights",
+          "float-equality-in-tests"
+        ]
+      },
+      "evidence_kinds": {
+        "static": 20
+      },
+      "confidence_raised": 0
+    }
+  ],
+  "summary": {
+    "rows": 118,
+    "ground_truth_entries": 760,
+    "changed_rows": [],
+    "evidence_kinds": {
+      "static": 347,
+      "typecheck": 1
+    },
+    "confidence_raised": 0,
+    "before": {
+      "recall": 0.08552631578947369,
+      "precision": 0.23049645390070922,
+      "noise": 188,
+      "ambiguous_hits": 29,
+      "matched": 65,
+      "mean_recall": 0.23685156651258346,
+      "mean_precision": 0.612491745542593,
+      "mean_noise": 1.5932203389830508
+    },
+    "after": {
+      "recall": 0.08552631578947369,
+      "precision": 0.23049645390070922,
+      "noise": 188,
+      "ambiguous_hits": 29,
+      "matched": 65,
+      "mean_recall": 0.23685156651258346,
+      "mean_precision": 0.612491745542593,
+      "mean_noise": 1.5932203389830508
+    }
+  }
+}

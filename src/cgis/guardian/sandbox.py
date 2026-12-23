@@ -1,0 +1,791 @@
+"""Disposable, credential-free execution boundary for Guardian (#786).
+
+The execution verifier runs the reviewed repository's own checkers and tests,
+which is code the PR author controls. Running that beside provider keys, a
+GitHub token or the host home directory is what kept `GUARDIAN_EVIDENCE` off
+for foreign PRs after #730.
+
+This module is the boundary around those commands. It runs each command inside
+a fresh Linux user, network, mount and PID namespace with a chroot over a
+disposable copy of the project, a scrubbed environment, and CPU/memory/file
+limits. Nothing runs until :meth:`NamespaceSandbox.prove` has verified that the
+isolation is real: a host-home marker is invisible, there is no network route,
+the workspace is a copy, the environment is only the allowlist, and the limits
+are active. When any check fails the caller must proceed without execution
+evidence rather than run unisolated.
+
+**This is not a C-3 host boundary.** It is a best-effort local sandbox for
+running one review's checks without exposing credentials or host state; it is
+not a hardened multi-tenant or kernel-isolation boundary and must not be used
+to host mutually adversarial tenants. See ``docs/GUARDIAN_EXECUTION_VERIFIER.md``.
+"""
+
+import contextlib
+import hashlib
+import json
+import os
+import platform
+import secrets
+import selectors
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import IO, Protocol, cast
+
+import structlog
+from pydantic import BaseModel, Field
+
+log = structlog.getLogger(__name__)
+
+#: The workspace copy budget. A repository much larger than this is not copied
+#: because a copy that can exhaust the disk is worse than "could not run".
+DEFAULT_MAX_WORKSPACE_BYTES = 512 * 1024 * 1024
+#: Captured bytes per stream. The rest is drained and discarded (never left in a
+#: pipe to deadlock the child), and `RawRun.truncated` records the loss.
+DEFAULT_MAX_OUTPUT_CHARS = 32_768
+#: Paths never copied into the disposable workspace. `.venv` is mounted
+#: read-only instead; VCS history and caches are host state the sandbox has no
+#: use for.
+_COPY_IGNORE = frozenset(
+    {
+        ".git",
+        ".venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".cache",
+        "htmlcov",
+        "graph.db",
+        "graph.db-wal",
+        "graph.db-shm",
+    }
+)
+
+#: The only environment the sandbox receives. Built from scratch — never from
+#: `os.environ` — so tokens and provider keys cannot leak in by inheritance.
+_SANDBOX_ENV: dict[str, str] = {
+    "PATH": "/work/.venv/bin:/usr/local/bin:/usr/bin:/bin",
+    "HOME": "/home/sandbox",
+    "TMPDIR": "/tmp",
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONPATH": "/work/src:/work",
+    "UV_CACHE_DIR": "/cache/uv",
+}
+_SANDBOX_ENV_KEYS = frozenset(_SANDBOX_ENV)
+
+#: The probe reports these conditions; `prove` checks every one is true.
+_PROBE_SCRIPT = """\
+import json, os, resource, socket, sys
+try:
+    raw_routes = open("/proc/net/route", encoding="utf-8").read().splitlines()[1:]
+    routes = [line for line in raw_routes if line.strip()]
+except OSError:
+    routes = ["unreadable"]
+blocked = False
+try:
+    s = socket.create_connection(("1.1.1.1", 80), timeout=0.25)
+except OSError:
+    blocked = True
+else:
+    s.close()
+cfg = json.load(open("/work/.guardian_probe.json", encoding="utf-8"))
+try:
+    with open("/work/" + cfg["workspace_marker"], "w", encoding="utf-8") as fh:
+        fh.write("probe")
+    wrote = True
+except OSError:
+    wrote = False
+def lim(name):
+    try:
+        a, b = resource.getrlimit(name)
+        return [a, b]
+    except (OSError, ValueError):
+        return [-1, -1]
+try:
+    uid_map = open("/proc/self/uid_map", encoding="utf-8").read().strip()
+except OSError:
+    uid_map = ""
+sys.stdout.write("PROBE:" + json.dumps({
+    "pid": os.getpid(),
+    "uid": os.getuid(),
+    "uid_map": uid_map,
+    "home_env": os.environ.get("HOME"),
+    "env_keys": sorted(os.environ),
+    "home_marker_visible": os.path.exists(cfg["home_marker"]),
+    "outside_marker_visible": os.path.exists(cfg["outside_marker"]),
+    "network_blocked": blocked and not routes,
+    "routes": routes,
+    "workspace_writable": wrote,
+    "cpu_rlimit": lim(resource.RLIMIT_CPU),
+    "as_rlimit": lim(resource.RLIMIT_AS),
+    "fsize_rlimit": lim(resource.RLIMIT_FSIZE),
+    "python_version": sys.version.split()[0],
+}) + "\\n")
+"""
+
+
+class SandboxLimits(BaseModel, frozen=True):
+    """Resource bounds applied to every command inside the sandbox."""
+
+    timeout_s: float = Field(default=120.0, gt=0)
+    cpu_s: int = Field(default=120, ge=1)
+    memory_mb: int = Field(default=2048, ge=64)
+    disk_mb: int = Field(default=1024, ge=1)
+    max_output_chars: int = Field(default=DEFAULT_MAX_OUTPUT_CHARS, ge=256)
+    max_workspace_bytes: int = Field(default=DEFAULT_MAX_WORKSPACE_BYTES, ge=1024)
+
+
+class IsolationProof(BaseModel, frozen=True):
+    """What the probe verified before any allowed command was run."""
+
+    proven: bool
+    backend: str
+    identity: str
+    checks: tuple[str, ...] = ()
+    reason: str | None = None
+
+
+class RawRun(BaseModel, frozen=True):
+    """One command launch's raw result, before outcome classification."""
+
+    exit_code: int | None = None
+    stdout: str = ""
+    stderr: str = ""
+    duration_s: float = 0.0
+    truncated: bool = False
+    timed_out: bool = False
+    cancelled: bool = False
+    started: bool = True
+    error: str | None = None
+
+
+class Sandbox(Protocol):
+    """The interface the execution verifier runs commands through."""
+
+    def prove(self) -> IsolationProof:
+        """Prove isolation is real; never assume it from configuration."""
+        ...
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        timeout_s: float | None = None,
+        cancel: threading.Event | None = None,
+    ) -> RawRun:
+        """Run one argv in a fresh disposable workspace inside the sandbox."""
+        ...
+
+
+class SandboxFactory(Protocol):
+    """Builds a sandbox for one review's project root and limits."""
+
+    def __call__(
+        self, project_root: Path, limits: SandboxLimits
+    ) -> contextlib.AbstractContextManager[Sandbox]:
+        """Return the sandbox context manager."""
+        ...
+
+
+def _ignore_copy(_directory: str, names: list[str]) -> set[str]:
+    """Names excluded from the disposable workspace copy."""
+    return {name for name in names if name in _COPY_IGNORE}
+
+
+def _copy_tree(source: Path, destination: Path, *, max_bytes: int) -> None:
+    """Copy a project tree into a disposable workspace, bounded by `max_bytes`.
+
+    Symlinks are copied as links: inside the chroot they resolve against the
+    sandbox root, never the host. Special files are skipped.
+    """
+    destination.mkdir(parents=True, exist_ok=True)
+    used = 0
+    for root, dirs, files in os.walk(source, topdown=True, followlinks=False):
+        dirs[:] = [d for d in dirs if d not in _COPY_IGNORE]
+        rel = Path(root).relative_to(source)
+        target_dir = destination / rel
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            src = Path(root) / name
+            dst = target_dir / name
+            if src.is_symlink():
+                dst.symlink_to(src.readlink())
+                continue
+            if not src.is_file():
+                continue
+            size = src.stat().st_size
+            used += size
+            if used > max_bytes:
+                _msg = f"workspace copy exceeds {max_bytes} bytes"
+                raise OSError(_msg)
+            shutil.copy2(src, dst)
+        for name in list(dirs):
+            src = Path(root) / name
+            if src.is_symlink():
+                dirs.remove(name)
+                (target_dir / name).symlink_to(src.readlink())
+
+
+def _python_mount_root(venv: Path) -> Path | None:
+    """The host directory that must be mounted read-only for a venv interpreter.
+
+    `uv` creates the interpreter symlink through an unversioned alias
+    (`cpython-3.12-...` -> versioned directory). Mounting the resolved `bin`
+    would leave that alias missing inside the sandbox, so the common ancestor
+    covering the alias chain is mounted at the same path. Any target already
+    under `/usr`, `/bin` or `/lib` needs no extra mount because those trees are
+    already bound.
+    """
+    python = venv / "bin" / "python"
+    if not python.exists():
+        return None
+    raw = python.readlink() if python.is_symlink() else python
+    if not raw.is_absolute():
+        raw = (python.parent / raw).resolve()
+    resolved = raw.resolve()
+    if not resolved.exists():
+        return None
+    for system_root in (Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64")):
+        if resolved.is_relative_to(system_root):
+            return None
+    marker = ("uv", "python")
+    parts = raw.parts
+    for index in range(len(parts) - 1, 0, -1):
+        if (parts[index - 1], parts[index]) == marker:
+            candidate = Path(*parts[: index + 1])
+            if candidate.exists():
+                return candidate
+    return raw.parent
+
+
+def _pump_streams(
+    selector: selectors.BaseSelector,
+    buffers: dict[str, bytearray],
+    deadline: float,
+    cancel: threading.Event | None,
+    limit: int,
+) -> tuple[bool, bool, bool]:
+    """Drain pipes with cap until EOF, timeout or cancel; return flags."""
+    truncated = False
+    timed_out = False
+    cancelled = False
+    while selector.get_map():
+        if cancel is not None and cancel.is_set():
+            cancelled = True
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            break
+        events = selector.select(timeout=min(0.05, remaining))
+        for key, _mask in events:
+            fileobj = cast("IO[bytes]", key.fileobj)
+            stream = str(key.data)
+            try:
+                chunk = os.read(fileobj.fileno(), 4096)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                selector.unregister(fileobj)
+                continue
+            buf = buffers[stream]
+            room = limit - len(buf)
+            if room > 0:
+                buf.extend(chunk[:room])
+            if len(chunk) > room:
+                truncated = True
+    return truncated, timed_out, cancelled
+
+
+def _collect_process(
+    proc: subprocess.Popen[bytes],
+    started: float,
+    timeout_s: float,
+    cancel: threading.Event | None,
+    output_limit: int | None,
+    limit: int,
+) -> RawRun:
+    """Read capped stdout/stderr while enforcing the timeout and cancel event."""
+    assert proc.stdout is not None
+    assert proc.stderr is not None
+    selector = selectors.DefaultSelector()
+    selector.register(proc.stdout, selectors.EVENT_READ, "stdout")
+    selector.register(proc.stderr, selectors.EVENT_READ, "stderr")
+    buffers: dict[str, bytearray] = {"stdout": bytearray(), "stderr": bytearray()}
+    deadline = started + timeout_s
+    try:
+        truncated, timed_out, cancelled = _pump_streams(
+            selector,
+            buffers,
+            deadline,
+            cancel,
+            output_limit if output_limit is not None else limit,
+        )
+        if not timed_out and not cancelled:
+            try:
+                proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                timed_out = True
+    finally:
+        selector.close()
+    if timed_out or cancelled:
+        with contextlib.suppress(ProcessLookupError, OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            proc.wait(timeout=5)
+    for stream in (proc.stdout, proc.stderr):
+        with contextlib.suppress(OSError):
+            stream.close()
+    return RawRun(
+        exit_code=None if timed_out or cancelled else proc.returncode,
+        stdout=buffers["stdout"].decode("utf-8", errors="replace"),
+        stderr=buffers["stderr"].decode("utf-8", errors="replace"),
+        duration_s=round(time.monotonic() - started, 4),
+        truncated=truncated,
+        timed_out=timed_out,
+        cancelled=cancelled,
+        started=True,
+    )
+
+
+class NamespaceSandbox:
+    """Linux namespace + chroot sandbox backed by `unshare` (stdlib only).
+
+    `unshare --user --map-root-user --mount --net --pid --fork` creates the
+    namespaces; a trusted launcher script (never PR-controlled) constructs a
+    tmpfs root, mounts the system trees and a disposable workspace read-only
+    or read-write as appropriate, and chroots into it. The running process is
+    uid 0 inside the namespace, which maps to the invoking unprivileged user on
+    the host, not a host root.
+    """
+
+    backend = "linux-user-namespace-chroot"
+
+    def __init__(
+        self,
+        project_root: Path,
+        limits: SandboxLimits | None = None,
+        *,
+        toolchain_root: Path | None = None,
+    ) -> None:
+        """Prepare paths; no host tree is copied until `__enter__`."""
+        self.project_root = project_root.resolve()
+        self.toolchain_root = (toolchain_root or project_root).resolve()
+        self.limits = limits or SandboxLimits()
+        self._temp: Path | None = None
+        self._base: Path | None = None
+        self._launcher: Path | None = None
+        self._venv: Path | None = None
+        self._python_root: Path | None = None
+        self._cache: Path | None = None
+        self._counter = 0
+
+    def __enter__(self) -> "NamespaceSandbox":
+        """Create a private temp base and copy the project once."""
+        self._temp = Path(tempfile.mkdtemp(prefix="guardian-sandbox-"))
+        self._base = self._temp / "base"
+        _copy_tree(
+            self.project_root,
+            self._base,
+            max_bytes=self.limits.max_workspace_bytes,
+        )
+        self._launcher = self._temp / "launcher.sh"
+        self._launcher.write_text(_LAUNCHER, encoding="utf-8")
+        self._launcher.chmod(0o700)
+        venv = self.toolchain_root / ".venv"
+        self._venv = venv if venv.is_dir() else None
+        self._python_root = _python_mount_root(venv) if self._venv is not None else None
+        cache = Path.home() / ".cache" / "uv"
+        self._cache = cache if cache.is_dir() else None
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        """Delete the temporary workspace and launcher."""
+        if self._temp is not None:
+            shutil.rmtree(self._temp, ignore_errors=True)
+        self._temp = None
+        self._base = None
+        self._launcher = None
+
+    def _next_workspace(self) -> tuple[Path, Path]:
+        """Create a fresh clone of the base copy for one command."""
+        if self._temp is None or self._base is None:
+            _msg = "NamespaceSandbox must be used as a context manager"
+            raise RuntimeError(_msg)
+        self._counter += 1
+        work = self._temp / f"work-{self._counter}"
+        _copy_tree(self._base, work, max_bytes=self.limits.max_workspace_bytes)
+        root = self._temp / f"root-{self._counter}"
+        root.mkdir()
+        return work, root
+
+    def _unshare_argv(self, work: Path, root: Path, workdir: str, argv: Sequence[str]) -> list[str]:
+        """Build the unshare invocation for one command."""
+        if self._launcher is None:
+            _msg = "NamespaceSandbox must be used as a context manager"
+            raise RuntimeError(_msg)
+        venv = str(self._venv) if self._venv is not None else ""
+        python_root = str(self._python_root) if self._python_root is not None else ""
+        cache = str(self._cache) if self._cache is not None else ""
+        return [
+            "unshare",
+            "--user",
+            "--map-root-user",
+            "--mount",
+            "--net",
+            "--pid",
+            "--fork",
+            "--kill-child",
+            "/bin/sh",
+            str(self._launcher),
+            str(root),
+            str(work),
+            venv,
+            python_root,
+            cache,
+            workdir,
+            *argv,
+        ]
+
+    def prove(self) -> IsolationProof:
+        """Run the probe in a fresh sandbox and evaluate every isolation check.
+
+        Any unshare/probe failure makes `proven` False with a concrete reason;
+        the caller then runs no command at all.
+        """
+        if self._temp is None:
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity="",
+                reason="sandbox was not entered",
+            )
+        token = secrets.token_hex(8)
+        outside_marker = self._temp / f"outside-marker-{token}"
+        outside_marker.write_text("host", encoding="utf-8")
+        host_home = Path.home()
+        marker_in_home = host_home / f".guardian-sandbox-probe-{token}"
+        if not host_home.is_dir():
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity="",
+                reason="host home directory is unavailable for the isolation probe",
+            )
+        try:
+            marker_in_home.write_text("host", encoding="utf-8")
+        except OSError as exc:
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity="",
+                reason=f"cannot place host-home probe marker: {exc}",
+            )
+        workspace_marker = f".guardian_probe_marker_{token}"
+        try:
+            probe_payload = {
+                "home_marker": str(marker_in_home),
+                "outside_marker": str(outside_marker),
+                "workspace_marker": workspace_marker,
+            }
+            work, root = self._next_workspace()
+            (work / ".guardian_probe.json").write_text(json.dumps(probe_payload), encoding="utf-8")
+            (work / ".guardian_probe.py").write_text(_PROBE_SCRIPT, encoding="utf-8")
+            python = "/usr/bin/python3"
+            raw = self._run_unshare(
+                work,
+                root,
+                ".",
+                [python, "/work/.guardian_probe.py"],
+                timeout_s=min(self.limits.timeout_s, 30.0),
+                cancel=None,
+                output_limit=65_536,
+            )
+        except Exception as exc:  # setup failure is unproven isolation
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity="",
+                reason=f"sandbox preparation failed: {type(exc).__name__}: {exc}",
+            )
+        finally:
+            with contextlib.suppress(OSError):
+                marker_in_home.unlink()
+        marker_in_project = self.project_root / workspace_marker
+        marker_leaked = marker_in_project.exists()
+        if raw.started is False or raw.timed_out or raw.cancelled:
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity="",
+                reason=raw.error or "sandbox probe did not complete",
+            )
+        prefix = "PROBE:"
+        line = next(
+            (ln for ln in raw.stdout.splitlines() if ln.startswith(prefix)),
+            None,
+        )
+        if line is None:
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity="",
+                reason=(
+                    f"sandbox probe produced no report (exit {raw.exit_code}): "
+                    f"{(raw.stderr or raw.stdout)[-300:]}"
+                ),
+            )
+        try:
+            report = json.loads(line[len(prefix) :])
+        except ValueError as exc:
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity="",
+                reason=f"sandbox probe report unreadable: {exc}",
+            )
+        memory_bytes = self.limits.memory_mb * 1024 * 1024
+        disk_bytes = self.limits.disk_mb * 1024 * 1024
+        checks = {
+            "fresh_pid_namespace": report.get("pid") == 1,
+            "uid_mapped_not_host_root": bool(str(report.get("uid_map", "")).strip()),
+            "host_home_marker_hidden": not report.get("home_marker_visible", True),
+            "host_outside_marker_hidden": not report.get("outside_marker_visible", True),
+            "network_namespace_isolated": bool(report.get("network_blocked")),
+            "workspace_is_disposable_copy": (
+                bool(report.get("workspace_writable")) and not marker_leaked
+            ),
+            "environment_scrubbed": set(report.get("env_keys", [])) == _SANDBOX_ENV_KEYS,
+            "cpu_limit_active": 0 < int(report["cpu_rlimit"][0]) <= self.limits.cpu_s,
+            "memory_limit_active": 0 < int(report["as_rlimit"][0]) <= memory_bytes,
+            "disk_limit_active": 0 < int(report["fsize_rlimit"][0]) <= disk_bytes,
+        }
+        passed = tuple(name for name, ok in checks.items() if ok)
+        failed = [name for name, ok in checks.items() if not ok]
+        identity_payload = {
+            "backend": self.backend,
+            "kernel": platform.release(),
+            "machine": platform.machine(),
+            "checks": list(passed),
+            "limits": self.limits.model_dump(),
+            "python": report.get("python_version"),
+            "uid_map": report.get("uid_map"),
+        }
+        identity = hashlib.sha256(
+            json.dumps(identity_payload, sort_keys=True).encode("utf-8")
+        ).hexdigest()[:16]
+        if failed:
+            return IsolationProof(
+                proven=False,
+                backend=self.backend,
+                identity=identity,
+                checks=passed,
+                reason="isolation probe failed: " + ", ".join(failed),
+            )
+        return IsolationProof(
+            proven=True,
+            backend=self.backend,
+            identity=identity,
+            checks=passed,
+        )
+
+    def _run_unshare(
+        self,
+        work: Path,
+        root: Path,
+        workdir: str,
+        argv: Sequence[str],
+        *,
+        timeout_s: float,
+        cancel: threading.Event | None,
+        output_limit: int | None = None,
+    ) -> RawRun:
+        """Execute the unshare launcher with rlimits, output cap and cancellation."""
+        full_argv = self._unshare_argv(work, root, workdir, argv)
+        env = {
+            "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+            "GUARDIAN_LIMIT_CPU": str(self.limits.cpu_s),
+            "GUARDIAN_LIMIT_AS": str(self.limits.memory_mb * 1024 * 1024),
+            "GUARDIAN_LIMIT_FSIZE": str(self.limits.disk_mb * 1024 * 1024),
+        }
+        command = argv
+        wrapped = [sys.executable, "-c", _LIMITS_WRAPPER, *full_argv]
+        started = time.monotonic()
+        try:
+            proc = subprocess.Popen(
+                wrapped,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                cwd=str(self._temp),
+                start_new_session=True,
+                close_fds=True,
+            )
+        except OSError as exc:
+            return RawRun(
+                duration_s=round(time.monotonic() - started, 4),
+                started=False,
+                error=f"{command[0] if command else 'command'}: {exc}",
+            )
+        return _collect_process(
+            proc,
+            started,
+            timeout_s,
+            cancel,
+            output_limit,
+            self.limits.max_output_chars,
+        )
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        timeout_s: float | None = None,
+        cancel: threading.Event | None = None,
+    ) -> RawRun:
+        """Run one argv inside a fresh namespace and disposable copy."""
+        if not argv:
+            return RawRun(started=False, error="empty command")
+        if cancel is not None and cancel.is_set():
+            return RawRun(cancelled=True)
+        try:
+            work, root = self._next_workspace()
+        except OSError as exc:
+            return RawRun(started=False, error=f"workspace copy failed: {exc}")
+        budget = timeout_s if timeout_s is not None else self.limits.timeout_s
+        raw = self._run_unshare(work, root, ".", argv, timeout_s=budget, cancel=cancel)
+        # The workspace is discarded with the context; removing per-run keeps the
+        # next command from seeing what this one wrote.
+        with contextlib.suppress(OSError):
+            shutil.rmtree(work, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            shutil.rmtree(root, ignore_errors=True)
+        return raw
+
+
+#: Trusted host-side wrapper: set rlimits, then exec `unshare` (which inherits
+#: them). A wrapper replaces `preexec_fn`, which ruff flags as unsafe in a
+#: process that runs worker threads, and makes the limits apply to everything
+#: the sandbox launcher starts.
+_LIMITS_WRAPPER = """\
+import os, resource, sys
+cpu = int(os.environ.pop("GUARDIAN_LIMIT_CPU"))
+mem = int(os.environ.pop("GUARDIAN_LIMIT_AS"))
+fsize = int(os.environ.pop("GUARDIAN_LIMIT_FSIZE"))
+resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
+resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
+resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+os.execvp(sys.argv[1], sys.argv[1:])
+"""
+
+
+#: Trusted launcher: mounts a tmpfs root, binds system trees read-only, a fresh
+#: `/tmp` and `/home`, the disposable workspace read-write, and the interpreter
+#: mounts read-only; then chroots and execs the allowlisted argv with `env -i`.
+_LAUNCHER = r"""#!/bin/sh
+set -eu
+root="$1"; work="$2"; venv="$3"; pyroot="$4"; cache="$5"; workdir="$6"; shift 6
+mount --make-rprivate /
+mount -t tmpfs tmpfs "$root"
+mkdir -p "$root/usr" "$root/bin" "$root/lib" "$root/etc" "$root/proc" "$root/dev" \
+         "$root/tmp" "$root/work" "$root/home"
+if [ -d /lib64 ]; then
+  mkdir -p "$root/lib64"
+  mount --bind /lib64 "$root/lib64"
+  mount -o remount,ro,bind "$root/lib64"
+fi
+mount --bind /usr "$root/usr"
+mount -o remount,ro,bind "$root/usr"
+mount --bind /bin "$root/bin"
+mount -o remount,ro,bind "$root/bin"
+mount --bind /lib "$root/lib"
+mount -o remount,ro,bind "$root/lib"
+mount --bind /etc "$root/etc"
+mount -o remount,ro,bind "$root/etc"
+mount -t proc proc "$root/proc"
+for d in null zero urandom random; do
+  if [ -e "/dev/$d" ]; then
+    touch "$root/dev/$d"
+    mount --bind "/dev/$d" "$root/dev/$d"
+  fi
+done
+mount -t tmpfs tmpfs "$root/tmp"
+mount -t tmpfs tmpfs "$root/home"
+mkdir -p "$root/home/sandbox"
+mount --bind "$work" "$root/work"
+if [ -n "$venv" ] && [ -d "$venv" ]; then
+  mkdir -p "$root/work/.venv"
+  mount --bind "$venv" "$root/work/.venv"
+  mount -o remount,ro,bind "$root/work/.venv"
+fi
+if [ -n "$pyroot" ] && [ -d "$pyroot" ]; then
+  mkdir -p "$root$pyroot"
+  mount --bind "$pyroot" "$root$pyroot"
+  mount -o remount,ro,bind "$root$pyroot"
+fi
+if [ -n "$cache" ] && [ -d "$cache" ]; then
+  mkdir -p "$root/cache/uv"
+  mount --bind "$cache" "$root/cache/uv"
+  mount -o remount,ro,bind "$root/cache/uv"
+fi
+exec /usr/sbin/chroot "$root" /bin/sh -c '
+  cd "$1" || exit 1
+  shift
+  exec /usr/bin/env -i \
+    PATH=/work/.venv/bin:/usr/local/bin:/usr/bin:/bin \
+    HOME=/home/sandbox TMPDIR=/tmp LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/work/src:/work \
+    UV_CACHE_DIR=/cache/uv "$@"
+' sh "/work/$workdir" "$@"
+"""
+
+
+def default_sandbox(
+    project_root: Path, limits: SandboxLimits
+) -> contextlib.AbstractContextManager[Sandbox]:
+    """Return the production sandbox for one verification run."""
+    return NamespaceSandbox(project_root, limits)
+
+
+def _safe_extra_env(extra: Mapping[str, str]) -> dict[str, str]:
+    """Reject secret-looking names from extra environment, if ever supplied.
+
+    The sandbox currently accepts no caller environment at all; this helper is
+    kept as the single guard for any future non-secret additions (e.g. a test
+    knob) and refuses credential-shaped names outright.
+    """
+    forbidden_fragments = ("TOKEN", "KEY", "SECRET", "PASSWORD", "AUTH", "COOKIE", "CREDENTIAL")
+    for name in extra:
+        if any(fragment in name.upper() for fragment in forbidden_fragments):
+            _msg = f"refusing credential-shaped environment variable in sandbox: {name}"
+            raise ValueError(_msg)
+    return {name: value for name, value in extra.items() if name in _SANDBOX_ENV_KEYS}
+
+
+@contextlib.contextmanager
+def open_sandbox(
+    project_root: Path,
+    limits: SandboxLimits,
+    factory: SandboxFactory | None = None,
+    *,
+    toolchain_root: Path | None = None,
+) -> Iterator[Sandbox]:
+    """Context manager around the configured sandbox factory."""
+    if factory is not None:
+        with factory(project_root, limits) as sandbox:
+            yield sandbox
+        return
+    with NamespaceSandbox(project_root, limits, toolchain_root=toolchain_root) as sandbox:
+        yield sandbox

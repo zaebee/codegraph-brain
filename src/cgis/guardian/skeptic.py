@@ -217,10 +217,23 @@ def _evidence_section(evidence: Evidence | None) -> str:
 
     The same reasoning decides the other branch. Saying nothing is not neutral:
     it leaves the model free to assert what a checker would report, which is the
-    move this whole component exists to catch the finder making.
+    move this whole component exists to catch the finder making. A verifier that
+    ran but produced no verdict (could_not_run/timeout/cancelled) is treated the
+    same as no evidence — explicitly absence, never a clean result (#786).
     """
     if evidence is None:
         return _NO_EVIDENCE_SECTION
+    if not evidence.has_verdict():
+        status = evidence.effective_status()
+        detail = evidence.render()
+        return (
+            f"{_NO_EVIDENCE_SECTION}\n"
+            "### THE EXECUTION VERIFIER PRODUCED NO VERDICT\n"
+            f"Outcome: {status}\n{detail}\n\n"
+            "A command that could not start, timed out, was cancelled, or failed for an "
+            "environment/setup reason is absence of evidence, never a clean result. Never "
+            "refute a finding because the verifier did not run."
+        )
     return f"""
 ### WHAT THIS REPOSITORY'S OWN CHECKERS REPORT
 {evidence.render()}
@@ -230,6 +243,18 @@ claim that a type checker or linter rejects this code. If the output contradicts
 such a claim, that is concrete evidence the claim is wrong: refute it. Silence
 from a checker does not disprove anything it was not asked about: a logic bug, a
 race, a missing test. For those, judge from the hunks as usual.
+
+Outcomes are explicit:
+- `ran_clean` means that command ran and exited zero; it refutes only a claim
+  about what that command reports, never an unrelated logic defect.
+- `ran_failed` means a command ran and reported a failure. A failing targeted
+  test or a successful reproduction is concrete evidence supporting the finding
+  on the covered file or line — do not refute it merely because it comes from a
+  test.
+- `could_not_run`, `timeout` and `cancelled` are absence of evidence, never a
+  clean result (not a clean result); never refute a finding because a command
+  could not start, timed out, was cancelled, or failed for environment/flaky
+  setup reasons.
 """
 
 

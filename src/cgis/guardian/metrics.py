@@ -142,6 +142,7 @@ def record_review(
     chunk_count: int | None = None,
     duration_s: float | None = None,
     review_fingerprint: str | None = None,
+    verifier_status: str = "off",
     metrics_path: Path = _DEFAULT_METRICS_FILE,
 ) -> Path:
     """Append one review entry to the metrics JSONL file and return the path.
@@ -166,6 +167,10 @@ def record_review(
         "skeptic_judged": skeptic.judged,
         "skeptic_total": skeptic.total,
         "impact_threshold": skeptic.impact_threshold,
+        # Aggregate execution-verifier outcome (#786): off/ran_clean/ran_failed/
+        # could_not_run/timeout/cancelled. A non-clean status must stay visible in
+        # metrics so a failed verifier is never read back as a clean review.
+        "verifier_status": verifier_status,
         "chunk_count": chunk_count,
         # Wall-clock of the whole LLM phase (finder + skeptic). None on entries
         # written before #275. Completed runs only — a failing review writes no

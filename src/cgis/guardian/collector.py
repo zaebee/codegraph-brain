@@ -104,15 +104,23 @@ class SourceCollector:
     """What the PR changed and what its files say: git and the working tree."""
 
     def __init__(
-        self, project_root: Path, base_branch: str = "main", base_ref: str | None = None
+        self,
+        project_root: Path,
+        base_branch: str = "main",
+        base_ref: str | None = None,
+        *,
+        toolchain_root: Path | None = None,
     ) -> None:
         """Set project root and diff base (an explicit ref, else origin/<base_branch>).
 
         base_ref, when given, is used verbatim (e.g. a SHA for benchmark replays).
+        toolchain_root, when given, is the trusted checkout whose `.venv` the
+        execution verifier may mount instead of the reviewed checkout's own.
         """
         self.project_root = project_root
         self.base_branch = base_branch
         self.base_ref = base_ref
+        self.toolchain_root = toolchain_root
         self._diff_cache: str | None = None
 
     def merge_base(self) -> str | None:
@@ -405,11 +413,13 @@ class ContextCollector:
         source_root: str = "src",
         features: frozenset[str] = frozenset(),
         include_graph: bool = True,
+        toolchain_root: Path | None = None,
     ) -> None:
         """Build the source and graph collaborators and set what the review asks for.
 
         project_root, base_branch and base_ref go to `source`; db_path and
-        source_root to `graph` (see each for their meaning).
+        source_root to `graph` (see each for their meaning); toolchain_root is
+        the trusted checkout whose `.venv` the verifier may mount.
 
         features gates the optional context sections (spec §4): "full_files", "flow", "drift".
 
@@ -417,7 +427,9 @@ class ContextCollector:
         prompt that fits a smaller context window (e.g. a local Ollama model whose
         window is exceeded once the graph is appended).
         """
-        self.source = SourceCollector(project_root, base_branch, base_ref)
+        self.source = SourceCollector(
+            project_root, base_branch, base_ref, toolchain_root=toolchain_root
+        )
         self.graph = GraphContextCollector(project_root, db_path, source_root)
         self.features = features
         self.include_graph = include_graph

@@ -305,7 +305,7 @@ def _evidence_at(ref: str, repo_root: Path, diff: str) -> Evidence | None:
     tree, and nothing afterwards needs it.
     """
     with worktree_at(ref, repo_root) as tree:
-        return collect_evidence(tree, changed_files(diff))
+        return collect_evidence(tree, changed_files(diff), toolchain_root=repo_root)
 
 
 def skeptic_from(env: Mapping[str, str]) -> BaseProvider:

@@ -6,7 +6,7 @@ import structlog
 from pydantic import ValidationError
 
 from cgis.guardian.collector import ContextCollector
-from cgis.guardian.evidence import evidence_for
+from cgis.guardian.evidence import apply_evidence, evidence_for_context
 from cgis.guardian.findings import ReviewResult, extract_json, salvage_findings
 from cgis.guardian.prompts import PromptBuilder
 from cgis.guardian.providers.base import BaseProvider
@@ -37,7 +37,16 @@ def _sanitize_finder_result(result: ReviewResult) -> ReviewResult:
     impact threshold just as silently — only the skeptic pass may set these.
     """
     findings = [
-        f.model_copy(update={"verdict": None, "skeptic_note": None, "impact_score": None})
+        f.model_copy(
+            update={
+                "verdict": None,
+                "skeptic_note": None,
+                "impact_score": None,
+                "evidence_kind": None,
+                "repro_command": None,
+                "evidence_ref": None,
+            }
+        )
         for f in result.findings
     ]
     return result.model_copy(
@@ -129,32 +138,36 @@ class GuardianReviewer:
         return await self.judge(await self._finder_pass(context), context)
 
     async def judge(self, result: ReviewResult, context: dict[str, str]) -> ReviewResult:
-        """The skeptic pass over a finder result; unchanged when there is no skeptic.
+        """The skeptic pass over a finder result, then the execution verifier (#786).
 
         Split from `run_review` so the two-pass finder (#246 C) judges its pass-2
-        result through the same code a one-pass review uses.
+        result through the same code a one-pass review uses. Evidence is
+        collected even when there is no skeptic or no findings: the verifier
+        status is what keeps a failed/absent verifier from rendering as clean.
         """
         # Not gated on `parse_failed` any more. It used to imply an empty finding
         # list, so skipping the skeptic was free; since #248 a failed parse can
         # still yield salvaged findings, and shipping those unjudged would trade
         # the old loss of findings for a new gain in noise.
-        if self.skeptic_provider is None or not result.findings:
-            return result
-        judgements = await judge_all(
-            self.skeptic_provider,
-            result.findings,
-            context.get("diff", ""),
-            self.concurrency,
-            evidence=await evidence_for(self.context_collector.source, os.environ),
-        )
-        judged = sum(1 for j in judgements if j is not None)
-        if judged == 0:
-            log.warning("Every skeptic judgement failed; returning single-pass results.")
-        return result.model_copy(
-            update={
-                "findings": apply_judgements(result.findings, judgements),
-                "skeptic_status": skeptic_status_for(judged, len(judgements)),
-                "skeptic_judged": judged,
-                "skeptic_total": len(judgements),
-            }
-        )
+        evidence = await evidence_for_context(self.context_collector, os.environ)
+        judged_result = result
+        if self.skeptic_provider is not None and result.findings:
+            judgements = await judge_all(
+                self.skeptic_provider,
+                result.findings,
+                context.get("diff", ""),
+                self.concurrency,
+                evidence=evidence,
+            )
+            judged = sum(1 for j in judgements if j is not None)
+            if judged == 0:
+                log.warning("Every skeptic judgement failed; returning single-pass results.")
+            judged_result = result.model_copy(
+                update={
+                    "findings": apply_judgements(result.findings, judgements),
+                    "skeptic_status": skeptic_status_for(judged, len(judgements)),
+                    "skeptic_judged": judged,
+                    "skeptic_total": len(judgements),
+                }
+            )
+        return apply_evidence(judged_result, evidence)

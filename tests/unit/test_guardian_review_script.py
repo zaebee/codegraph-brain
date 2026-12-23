@@ -67,19 +67,21 @@ async def test_a_repo_root_that_is_not_a_directory_is_refused_before_building_a_
 
 
 @pytest.mark.asyncio
-async def test_evidence_on_a_foreign_checkout_is_refused(
+async def test_evidence_on_a_foreign_checkout_reaches_the_provider_after_sandbox(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The evidence pass runs `uv run mypy/ruff` inside the reviewed checkout.
+    """A foreign checkout may now opt into evidence: the sandbox is the boundary.
 
-    With `--repo-root` that checkout is the PR — code its author controls — and
-    the job holds provider keys (#730). Refused loudly, not skipped quietly:
-    whoever passes the flag with a foreign checkout learns it cannot work.
-    guardian.yml itself does not pass it, and says why.
+    Before #786 this was refused because the evidence pass ran `uv run`
+    directly inside the PR checkout beside provider keys (#730). The execution
+    verifier now runs only in `sandbox.py`'s proven namespace sandbox with a
+    disposable copy and no credentials; when isolation is unproven it returns
+    `could_not_run` and the review continues without evidence. So the path
+    reaches `build_provider` (and its missing-key error) rather than refusing.
     """
     _argv(monkeypatch, "--repo-root", str(tmp_path))
     monkeypatch.setenv("GUARDIAN_EVIDENCE", "1")
-    with pytest.raises(ValueError, match="GUARDIAN_EVIDENCE"):
+    with pytest.raises(RuntimeError, match="API_KEY"):
         await gr.main()
 
 

@@ -30,7 +30,7 @@ from cgis.guardian.context_requests import (
     retry_prompt,
 )
 from cgis.guardian.core import GuardianReviewer, finder_pass
-from cgis.guardian.evidence import evidence_for
+from cgis.guardian.evidence import apply_evidence, evidence_for_context
 from cgis.guardian.findings import Finding, ReviewResult, dedup_findings, extract_json
 from cgis.guardian.prompts import PromptBuilder
 from cgis.guardian.providers.base import BaseProvider
@@ -195,8 +195,9 @@ async def run_chunked_review(
         summary="\n".join(bullets),
         parse_failed=failed == len(chunks),
     )
+    evidence = None if merged.parse_failed else await evidence_for_context(collector, os.environ)
     if skeptic_provider is None or not merged.findings or merged.parse_failed:
-        return RoutedReview(result=merged, chunk_count=len(chunks))
+        return RoutedReview(result=apply_evidence(merged, evidence), chunk_count=len(chunks))
 
     # Judgement context is limited to chunks that produced findings — not the
     # full PR diff (spec §4.5); judge_all narrows further, per finding's file.
@@ -208,20 +209,21 @@ async def run_chunked_review(
         skeptic_provider,
         merged.findings,
         skeptic_context["diff"],
-        evidence=await evidence_for(collector.source, os.environ),
+        evidence=evidence,
     )
     judged = sum(1 for j in judgements if j is not None)
     if judged == 0:
         log.warning("Every skeptic judgement failed; returning unverified findings.")
+    result = merged.model_copy(
+        update={
+            "findings": apply_judgements(merged.findings, judgements),
+            "skeptic_status": skeptic_status_for(judged, len(judgements)),
+            "skeptic_judged": judged,
+            "skeptic_total": len(judgements),
+        }
+    )
     return RoutedReview(
-        result=merged.model_copy(
-            update={
-                "findings": apply_judgements(merged.findings, judgements),
-                "skeptic_status": skeptic_status_for(judged, len(judgements)),
-                "skeptic_judged": judged,
-                "skeptic_total": len(judgements),
-            }
-        ),
+        result=apply_evidence(result, evidence),
         chunk_count=len(chunks),
     )
 
