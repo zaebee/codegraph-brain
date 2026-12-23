@@ -245,6 +245,28 @@ def test_the_app_token_is_minted_after_every_pr_step(steps: list[dict[str, Any]]
     assert minted > last_pr
 
 
+def test_the_review_step_passes_the_configured_runner_variables(
+    steps: list[dict[str, Any]],
+) -> None:
+    """Dropping a configured setting would silently fall back to a default (#728)."""
+    expected = {
+        "ANTHROPIC_API_KEY": "${{ secrets.ANTHROPIC_API_KEY }}",
+        "GEMINI_API_KEY": "${{ secrets.GEMINI_API_KEY }}",
+        "MISTRAL_API_KEY": "${{ secrets.MISTRAL_API_KEY }}",
+        "GUARDIAN_PROVIDER": "${{ vars.GUARDIAN_PROVIDER }}",
+        "GUARDIAN_MODEL": "${{ vars.GUARDIAN_MODEL }}",
+        "GUARDIAN_ANTHROPIC_EFFORT": "${{ vars.GUARDIAN_ANTHROPIC_EFFORT }}",
+        "GUARDIAN_FEATURES": "${{ vars.GUARDIAN_FEATURES }}",
+        "GUARDIAN_SKEPTIC": "${{ vars.GUARDIAN_SKEPTIC }}",
+        "GUARDIAN_SKEPTIC_MODEL": "${{ vars.GUARDIAN_SKEPTIC_MODEL }}",
+        "GH_TOKEN": APP_TOKEN,
+        "GITHUB_REPOSITORY": "${{ github.repository }}",
+    }
+    review = next(s for s in steps if s.get("name") == "Run Guardian Review")
+    for name, value in expected.items():
+        assert review["env"].get(name) == value, name
+
+
 def test_the_review_job_ends_before_the_app_token_expires(workflow: dict[Any, Any]) -> None:
     """An installation token lives 60 minutes; a longer job would post with an expired one."""
     assert workflow["jobs"]["review"]["timeout-minutes"] < 60
