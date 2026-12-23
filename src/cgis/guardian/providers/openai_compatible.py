@@ -133,7 +133,7 @@ class OpenAICompatibleProvider(BaseProvider, ABC):
             )
             raise RuntimeError(_msg)
         body = response.json()
-        if not body.get("choices"):
+        if not isinstance(body, dict) or not body.get("choices"):
             _msg = f"{self._provider_label} returned no choices for {self._model_name}: {body}"
             raise RuntimeError(_msg)
         choice = body["choices"][0]

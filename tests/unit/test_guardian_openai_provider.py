@@ -113,3 +113,14 @@ async def test_http_error_names_the_provider_and_body(
     provider = OpenAIProvider(api_key="k", model_name="m")
     with pytest.raises(RuntimeError, match=r"OpenAI returned HTTP 400.*bad request body"):
         await provider.generate_content("s", "u")
+
+
+@pytest.mark.asyncio
+async def test_non_object_json_body_reports_no_choices(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A gateway returning a JSON array must fail clearly, not with AttributeError."""
+    _serve(monkeypatch, _reply(body=["unexpected"]))
+    provider = OpenAIProvider(api_key="k", model_name="m")
+    with pytest.raises(RuntimeError, match="no choices"):
+        await provider.generate_content("s", "u")
