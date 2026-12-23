@@ -470,6 +470,16 @@ class TestEnsureGraph:
         with pytest.raises(RuntimeError, match="tree-sitter exploded"):
             gm.ensure_graph(tmp_path / "tree", tmp_path / "g.db", "headsha")
 
+    def test_a_failed_ingest_keeps_the_tail_of_stderr(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#623: ingest logs info lines to stderr first; the failure is at the end."""
+        stderr = "first info line\n" + "log line\n" * 100 + "tree-sitter exploded"
+        _fake_runner(monkeypatch, {"ingest": (1, "", stderr)})
+        with pytest.raises(RuntimeError) as caught:
+            gm.ensure_graph(tmp_path / "tree", tmp_path / "g.db", "headsha")
+        assert str(caught.value) == f"ingest exited 1: {stderr.strip()[-300:]}"
+
 
 class TestPrepare:
     @staticmethod
