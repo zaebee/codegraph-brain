@@ -11,6 +11,13 @@ from cgis.languages.typescript._bindings import bare_imports, shadowed_globals
 from cgis.languages.typescript.naming import TYPESCRIPT_LANG, file_path_to_module_fqn
 
 _RAW_CALL_PREFIX = "raw_call:"
+_FUNCTION_VALUE_TYPES = frozenset(
+    {
+        "arrow_function",
+        "function_expression",
+        "generator_function",
+    }
+)
 _EXPORT_UNWRAP_TYPES = frozenset(
     {
         "class_declaration",
@@ -236,12 +243,12 @@ class TypeScriptExtractor(BaseExtractor):
         nodes: list[Node],
         edges: list[Edge],
     ) -> None:
-        """Handle const/let arrow-function declarations."""
+        """Handle const/let function-valued declarations."""
         for child in node.children:
             if child.type != "variable_declarator":
                 continue
             value = child.child_by_field_name("value")
-            if value is None or value.type != "arrow_function":
+            if value is None or value.type not in _FUNCTION_VALUE_TYPES:
                 continue
             name = _node_text(child.child_by_field_name("name"))
             if not name:
