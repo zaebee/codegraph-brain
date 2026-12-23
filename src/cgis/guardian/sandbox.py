@@ -74,7 +74,7 @@ _COPY_IGNORE = frozenset(
 _SANDBOX_ENV: dict[str, str] = {
     "PATH": "/work/.venv/bin:/usr/local/bin:/usr/bin:/bin",
     "HOME": "/home/sandbox",
-    "TMPDIR": "/tmp",
+    "TMPDIR": "/home/sandbox/tmp",
     "LANG": "C.UTF-8",
     "LC_ALL": "C.UTF-8",
     "PYTHONDONTWRITEBYTECODE": "1",
@@ -202,6 +202,29 @@ def _ignore_copy(_directory: str, names: list[str]) -> set[str]:
     return {name for name in names if name in _COPY_IGNORE}
 
 
+def _copy_entry(src: Path, dst: Path, used: int, max_bytes: int) -> int:
+    """Copy one file/symlink and return the updated byte total."""
+    if src.is_symlink():
+        dst.symlink_to(src.readlink())
+        return used
+    if not src.is_file():
+        return used
+    size = src.stat().st_size
+    if used + size > max_bytes:
+        _msg = f"workspace copy exceeds {max_bytes} bytes"
+        raise OSError(_msg)
+    shutil.copy2(src, dst)
+    return used + size
+
+
+def _symlink_subdirs(root: str, target_dir: Path, dirs: list[str]) -> None:
+    """Replace symlinked directories with links and stop walking into them."""
+    link_dirs = [name for name in dirs if (Path(root) / name).is_symlink()]
+    for name in link_dirs:
+        dirs.remove(name)
+        (target_dir / name).symlink_to((Path(root) / name).readlink())
+
+
 def _copy_tree(source: Path, destination: Path, *, max_bytes: int) -> None:
     """Copy a project tree into a disposable workspace, bounded by `max_bytes`.
 
@@ -216,24 +239,8 @@ def _copy_tree(source: Path, destination: Path, *, max_bytes: int) -> None:
         target_dir = destination / rel
         target_dir.mkdir(parents=True, exist_ok=True)
         for name in files:
-            src = Path(root) / name
-            dst = target_dir / name
-            if src.is_symlink():
-                dst.symlink_to(src.readlink())
-                continue
-            if not src.is_file():
-                continue
-            size = src.stat().st_size
-            used += size
-            if used > max_bytes:
-                _msg = f"workspace copy exceeds {max_bytes} bytes"
-                raise OSError(_msg)
-            shutil.copy2(src, dst)
-        for name in list(dirs):
-            src = Path(root) / name
-            if src.is_symlink():
-                dirs.remove(name)
-                (target_dir / name).symlink_to(src.readlink())
+            used = _copy_entry(Path(root) / name, target_dir / name, used, max_bytes)
+        _symlink_subdirs(root, target_dir, dirs)
 
 
 def _python_mount_root(venv: Path) -> Path | None:
@@ -268,6 +275,38 @@ def _python_mount_root(venv: Path) -> Path | None:
     return raw.parent
 
 
+def _drain_event(
+    selector: selectors.BaseSelector,
+    buffers: dict[str, bytearray],
+    limit: int,
+    key: selectors.SelectorKey,
+) -> bool:
+    """Read one ready stream, append up to the cap and return whether it overflowed."""
+    fileobj = cast("IO[bytes]", key.fileobj)
+    stream = str(key.data)
+    try:
+        chunk = os.read(fileobj.fileno(), 4096)
+    except OSError:
+        chunk = b""
+    if not chunk:
+        selector.unregister(fileobj)
+        return False
+    buf = buffers[stream]
+    room = limit - len(buf)
+    if room > 0:
+        buf.extend(chunk[:room])
+    return len(chunk) > room
+
+
+def _stop_state(deadline: float, cancel: threading.Event | None) -> str | None:
+    """Return "cancelled"/"timeout" once a limit is hit, else None."""
+    if cancel is not None and cancel.is_set():
+        return "cancelled"
+    if deadline - time.monotonic() <= 0:
+        return "timeout"
+    return None
+
+
 def _pump_streams(
     selector: selectors.BaseSelector,
     buffers: dict[str, bytearray],
@@ -277,34 +316,15 @@ def _pump_streams(
 ) -> tuple[bool, bool, bool]:
     """Drain pipes with cap until EOF, timeout or cancel; return flags."""
     truncated = False
-    timed_out = False
-    cancelled = False
     while selector.get_map():
-        if cancel is not None and cancel.is_set():
-            cancelled = True
-            break
+        state = _stop_state(deadline, cancel)
+        if state is not None:
+            return truncated, state == "timeout", state == "cancelled"
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            timed_out = True
-            break
         events = selector.select(timeout=min(0.05, remaining))
         for key, _mask in events:
-            fileobj = cast("IO[bytes]", key.fileobj)
-            stream = str(key.data)
-            try:
-                chunk = os.read(fileobj.fileno(), 4096)
-            except OSError:
-                chunk = b""
-            if not chunk:
-                selector.unregister(fileobj)
-                continue
-            buf = buffers[stream]
-            room = limit - len(buf)
-            if room > 0:
-                buf.extend(chunk[:room])
-            if len(chunk) > room:
-                truncated = True
-    return truncated, timed_out, cancelled
+            truncated = _drain_event(selector, buffers, limit, key) or truncated
+    return truncated, False, False
 
 
 def _collect_process(
@@ -723,7 +743,7 @@ for d in null zero urandom random; do
 done
 mount -t tmpfs tmpfs "$root/tmp"
 mount -t tmpfs tmpfs "$root/home"
-mkdir -p "$root/home/sandbox"
+mkdir -p "$root/home/sandbox/tmp"
 mount --bind "$work" "$root/work"
 if [ -n "$venv" ] && [ -d "$venv" ]; then
   mkdir -p "$root/work/.venv"
@@ -745,7 +765,7 @@ exec /usr/sbin/chroot "$root" /bin/sh -c '
   shift
   exec /usr/bin/env -i \
     PATH=/work/.venv/bin:/usr/local/bin:/usr/bin:/bin \
-    HOME=/home/sandbox TMPDIR=/tmp LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+    HOME=/home/sandbox TMPDIR=/home/sandbox/tmp LANG=C.UTF-8 LC_ALL=C.UTF-8 \
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/work/src:/work \
     UV_CACHE_DIR=/cache/uv "$@"
 ' sh "/work/$workdir" "$@"

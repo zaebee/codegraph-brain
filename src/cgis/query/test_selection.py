@@ -33,6 +33,28 @@ def _graph_paths_for_changed(changed: Sequence[str], root: str) -> set[str]:
     return names
 
 
+def _edge_test_node(edge: Edge, changed_ids: set[str], by_id: dict[str, Node]) -> Node | None:
+    """Return the test node on an edge touching a changed node, if any."""
+    if edge.source in changed_ids:
+        other = by_id.get(edge.target)
+    elif edge.target in changed_ids:
+        other = by_id.get(edge.source)
+    else:
+        return None
+    if other is None or not other.is_test:
+        return None
+    return other
+
+
+def _edge_changed_nodes(edge: Edge, changed_ids: set[str], by_id: dict[str, Node]) -> list[Node]:
+    """Changed endpoints of one edge."""
+    return [
+        by_id[endpoint]
+        for endpoint in (edge.source, edge.target)
+        if endpoint in by_id and endpoint in changed_ids
+    ]
+
+
 def _graph_linked_edges(
     nodes: list[Node],
     edges: list[Edge],
@@ -47,24 +69,16 @@ def _graph_linked_edges(
         return {}
     linked: dict[str, set[str]] = {}
     for edge in edges:
-        source, target = edge.source, edge.target
-        if source in changed_ids:
-            other = by_id.get(target)
-        elif target in changed_ids:
-            other = by_id.get(source)
-        else:
+        test_node = _edge_test_node(edge, changed_ids, by_id)
+        if test_node is None:
             continue
-        if other is None or not other.is_test:
-            continue
-        test_path = _graph_to_repo_path(other.file_path, source_root)
+        test_path = _graph_to_repo_path(test_node.file_path, source_root)
         if test_path not in discovered_tests:
             continue
-        for endpoint in (source, target):
-            node = by_id.get(endpoint)
-            if node is not None and node.id in changed_ids:
-                linked.setdefault(test_path, set()).add(
-                    _graph_to_repo_path(node.file_path, source_root)
-                )
+        for node in _edge_changed_nodes(edge, changed_ids, by_id):
+            linked.setdefault(test_path, set()).add(
+                _graph_to_repo_path(node.file_path, source_root)
+            )
     return linked
 
 

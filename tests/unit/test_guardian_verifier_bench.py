@@ -1,10 +1,14 @@
 """Tests for the offline execution-verifier benchmark (#786)."""
 
+import asyncio
+import contextlib
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "scripts"))
 
@@ -155,3 +159,193 @@ def test_fixture_record_names_outcomes_and_environment() -> None:
     assert commands[0]["kind"] == "test"
     assert commands[0]["outcome"] == "ran_failed"
     assert commands[0]["exit_code"] == 1
+
+
+def test_git_and_changed_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`changed_files` asks git for the fixture range and filters blank lines."""
+    seen: list[list[str]] = []
+
+    class _Result:
+        stdout = "a.py\n\nb.py\n"
+
+    def fake_run(cmd: list[str], **kwargs: object) -> _Result:
+        seen.append(cmd)
+        assert kwargs["cwd"] is not None
+        return _Result()
+
+    monkeypatch.setattr(gvb.subprocess, "run", fake_run)
+    assert gvb.changed_files(_truth()) == ("a.py", "b.py")
+    assert seen
+    assert seen[0][:3] == ["git", "diff", "base...head"]
+
+
+def test_reconstruct_findings_without_a_list() -> None:
+    """A row whose findings field is missing/not a list yields no findings."""
+    assert gvb.reconstruct_findings(_row(findings="not-a-list")) == []
+
+
+def test_load_results_skips_blank_lines(tmp_path: Path) -> None:
+    """Blank lines in a JSONL corpus are ignored."""
+    path = tmp_path / "results.jsonl"
+    path.write_text("\n" + json.dumps(_row()) + "\n\n", encoding="utf-8")
+    assert len(gvb.load_results(path, {900: _truth()})) == 1
+
+
+def test_collect_fixture_evidence_uses_worktree_and_toolchain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The helper runs collect_evidence in the fixture worktree with repo tooling."""
+    seen: dict[str, object] = {}
+    tree = tmp_path / "tree"
+    tree.mkdir()
+
+    @contextlib.contextmanager
+    def fake_worktree(ref: str, repo_root: Path) -> Iterator[Path]:
+        seen["ref"] = ref
+        seen["repo"] = repo_root
+        yield tree
+
+    def fake_collect(tree_path: Path, files: tuple[str, ...], **kwargs: object) -> Evidence:
+        seen["tree"] = tree_path
+        seen["files"] = files
+        seen["kwargs"] = kwargs
+        return _evidence("ran_clean")
+
+    monkeypatch.setattr(gvb, "worktree_at", fake_worktree)
+    monkeypatch.setattr(gvb, "changed_files", lambda _truth: ("a.py",))
+    monkeypatch.setattr(gvb, "collect_evidence", fake_collect)
+    evidence = gvb.collect_fixture_evidence(_truth(), tmp_path, timeout_s=12.0, max_test_files=3)
+    assert evidence.status == "ran_clean"
+    assert seen["tree"] == tree
+    assert seen["ref"] == "head"
+    kwargs = seen["kwargs"]
+    assert isinstance(kwargs, dict)
+    assert kwargs["toolchain_root"] == tmp_path
+    assert kwargs["source_root"] == "src"
+    config = kwargs["config"]
+    assert config.timeout_s == 12.0  # type: ignore[union-attr]
+    assert config.max_test_files == 3  # type: ignore[union-attr]
+
+
+def _write_fixture(directory: Path) -> None:
+    """Write one minimal curated fixture YAML."""
+    payload = {
+        "pr": 900,
+        "base": "base",
+        "head": "head",
+        "findings": [
+            {
+                "id": "gt-1",
+                "file": "a.py",
+                "lines": [1, 2],
+                "severity": "major",
+                "category": "logic",
+                "summary": "real bug",
+                "source": "human",
+            }
+        ],
+    }
+    (directory / "pr-900.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+
+def test_run_benchmark_evaluates_fixtures_and_error_path(tmp_path: Path) -> None:
+    """run_benchmark records both evidence success and evidence failure."""
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    _write_fixture(fixtures)
+    results = tmp_path / "results.jsonl"
+    results.write_text(json.dumps(_row()) + "\n" + json.dumps(_row(run=1)) + "\n")
+    calls = {"n": 0}
+
+    def fake_collect(*_args: object, **_kwargs: object) -> Evidence:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _evidence("ran_failed")
+        _msg = "boom"
+        raise RuntimeError(_msg)
+
+    old_collect = gvb.collect_fixture_evidence
+    gvb.collect_fixture_evidence = fake_collect  # type: ignore[assignment]
+    try:
+        payload = gvb.run_benchmark(
+            fixtures_dir=fixtures,
+            results_path=results,
+            repo_root=tmp_path,
+            selected_prs={900},
+            timeout_s=5.0,
+            max_test_files=2,
+        )
+        failed = gvb.run_benchmark(
+            fixtures_dir=fixtures,
+            results_path=results,
+            repo_root=tmp_path,
+            selected_prs=None,
+            timeout_s=5.0,
+            max_test_files=2,
+        )
+    finally:
+        gvb.collect_fixture_evidence = old_collect
+    assert payload["summary"]["rows"] == 2  # type: ignore[index]
+    assert len(payload["fixtures"]) == 1  # type: ignore[arg-type]
+    assert failed["summary"]["rows"] == 2  # type: ignore[index]
+    assert any(
+        fixture["status"] == "could_not_run"
+        for fixture in failed["fixtures"]  # type: ignore[union-attr]
+    )
+
+
+def test_run_benchmark_refuses_no_fixtures_and_no_rows(tmp_path: Path) -> None:
+    """Empty selections fail loudly instead of reporting a vacuous result."""
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    results = tmp_path / "results.jsonl"
+    results.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="no ground-truth fixtures"):
+        gvb.run_benchmark(
+            fixtures_dir=fixtures,
+            results_path=results,
+            repo_root=tmp_path,
+            selected_prs=None,
+            timeout_s=5.0,
+            max_test_files=2,
+        )
+    _write_fixture(fixtures)
+    with pytest.raises(ValueError, match="no recorded scored rows"):
+        gvb.run_benchmark(
+            fixtures_dir=fixtures,
+            results_path=results,
+            repo_root=tmp_path,
+            selected_prs=None,
+            timeout_s=5.0,
+            max_test_files=2,
+        )
+
+
+def test_print_summary_and_main_write_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The CLI writes the JSON artifact and prints the compact before/after table."""
+    payload = {
+        "summary": {
+            "rows": 1,
+            "ground_truth_entries": 1,
+            "before": {"recall": 1.0, "precision": 1.0, "noise": 0, "matched": 1},
+            "after": {"recall": 1.0, "precision": 1.0, "noise": 0, "matched": 1},
+            "evidence_kinds": {"static": 1},
+            "changed_rows": [],
+        }
+    }
+    gvb.print_summary(payload)
+    out = capsys.readouterr().out
+    assert "before" in out
+    assert "evidence kinds" in out
+
+    out_path = tmp_path / "out.json"
+    monkeypatch.setattr(gvb, "run_benchmark", lambda **_kwargs: payload)
+    monkeypatch.setattr(
+        gvb.sys,
+        "argv",
+        ["guardian_verifier_bench.py", "--out", str(out_path), "--pr", "900"],
+    )
+    assert asyncio.run(gvb.main()) == 0
+    assert json.loads(out_path.read_text(encoding="utf-8")) == payload

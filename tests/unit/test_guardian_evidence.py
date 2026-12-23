@@ -42,6 +42,7 @@ from cgis.guardian.findings import Finding, ReviewResult
 from cgis.guardian.render import render_finding, render_report
 from cgis.guardian.sandbox import IsolationProof, RawRun, SandboxLimits
 from cgis.guardian.skeptic import build_judgement_prompt
+from cgis.query.test_selection import graph_test_links
 from cgis.storage.sqlite_store import SQLiteStore
 
 _FINDING = Finding(
@@ -682,6 +683,95 @@ class TestTestSelection:
         assert full.reason == "full-suite"
         assert full.files == ()
         assert full.covered_files == ("a.py",)
+
+    def test_graph_links_ignore_unrelated_edges_and_map_source_root(self, tmp_path: Path) -> None:
+        """Only edges between a discovered test node and a changed node count."""
+        repo = tmp_path
+        (repo / "src" / "tests").mkdir(parents=True)
+        (repo / "src/a.py").write_text("x = 1\n", encoding="utf-8")
+        (repo / "src/tests/test_app.py").write_text(
+            "def test_x():\n    assert True\n", encoding="utf-8"
+        )
+        db = repo / "graph.db"
+        source = Node(
+            id="app",
+            type=NodeType.FUNCTION,
+            name="app",
+            file_path="a.py",
+            start_line=1,
+            end_line=2,
+        )
+        test = Node(
+            id="tests.test_app.test_x",
+            type=NodeType.FUNCTION,
+            name="test_x",
+            file_path="tests/test_app.py",
+            start_line=1,
+            end_line=2,
+            is_test=True,
+        )
+        missing_test = Node(
+            id="tests.test_other.test_y",
+            type=NodeType.FUNCTION,
+            name="test_y",
+            file_path="tests/test_other.py",
+            start_line=1,
+            end_line=2,
+            is_test=True,
+        )
+        helper = Node(
+            id="helper",
+            type=NodeType.FUNCTION,
+            name="helper",
+            file_path="a.py",
+            start_line=1,
+            end_line=2,
+        )
+        edges = [
+            Edge(id="e1", source=test.id, target=source.id, type=EdgeType.IMPORTS),
+            Edge(id="e2", source=missing_test.id, target=source.id, type=EdgeType.CALLS),
+            Edge(id="e3", source=source.id, target=helper.id, type=EdgeType.CALLS),
+            Edge(
+                id="e4",
+                source=helper.id,
+                target=missing_test.id,
+                type=EdgeType.CALLS,  # neither endpoint is changed
+            ),
+        ]
+        with SQLiteStore(str(db)) as store:
+            store.save_graph([source, test, missing_test, helper], edges)
+        linked = graph_test_links(
+            ("src/a.py",),
+            graph_db=db,
+            source_root="src",
+            discovered_tests={"src/tests/test_app.py"},
+        )
+        assert linked == {"src/tests/test_app.py": {"src/a.py"}}
+        assert (
+            graph_test_links(
+                ("src/a.py",),
+                graph_db=db,
+                source_root="src",
+                discovered_tests=set(),
+            )
+            == {}
+        )
+
+    def test_a_corrupt_graph_db_falls_back_without_crashing(self, tmp_path: Path) -> None:
+        """An unreadable graph DB is absence of graph links, not a failed review."""
+        repo = _repo(tmp_path, test_files=("tests/test_a.py",))
+        bad_db = repo / "graph.db"
+        bad_db.write_text("not a sqlite database", encoding="utf-8")
+        selection = select_tests(
+            repo,
+            ["a.py"],
+            graph_db=bad_db,
+            source_root="",
+            full_suite=False,
+            max_test_files=10,
+        )
+        assert selection.reason == "name-match"
+        assert "tests/test_a.py" in selection.files
 
     def test_targeted_selection_is_capped(self, tmp_path: Path) -> None:
         """The targeted set is bounded; the rest needs the full-suite opt-in."""

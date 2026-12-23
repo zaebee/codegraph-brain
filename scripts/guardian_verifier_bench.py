@@ -313,7 +313,7 @@ def run_benchmark(
     }
 
 
-def _print_summary(payload: dict[str, object]) -> None:
+def print_summary(payload: dict[str, object]) -> None:
     """Print the compact before/after table."""
     summary = payload["summary"]
     assert isinstance(summary, dict)
@@ -355,7 +355,7 @@ async def main() -> int:
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    _print_summary(payload)
+    print_summary(payload)
     print(f"wrote {args.out}")
     return 0
 

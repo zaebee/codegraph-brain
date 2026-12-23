@@ -103,6 +103,8 @@ DEFAULT_ALLOWED_EXECUTABLES: frozenset[str] = frozenset(
 )
 
 _DEFAULT_PYTHON = ".venv/bin/python"
+_FILES_PLACEHOLDER = "{files}"
+_TESTS_PLACEHOLDER = "{tests}"
 
 
 class EnvironmentIdentity(BaseModel, frozen=True):
@@ -378,6 +380,31 @@ def _discover_test_files(project_root: Path) -> list[str]:
     return sorted(found)
 
 
+def _module_terms(path: str, source_root: str) -> set[str]:
+    """Searchable stem and dotted module names for one changed file."""
+    stem = Path(path).stem
+    dotted = path[: -len(".py")] if path.endswith(".py") else path
+    if source_root and dotted.startswith(f"{source_root}/"):
+        dotted = dotted[len(source_root) + 1 :]
+    dotted = dotted.replace("/", ".")
+    return {term for term in (stem, dotted) if len(term) >= 3 and term != "__init__"}
+
+
+def _changed_terms(changed: list[str], source_root: str) -> dict[str, set[str]]:
+    """Map each changed non-test file to its module/name search terms."""
+    root = source_root.strip("/")
+    return {path: _module_terms(path, root) for path in changed if not is_test_path(path)}
+
+
+def _test_matches_changed(test_file: str, changed_path: str, terms: set[str], text: str) -> bool:
+    """Whether a test file's name or imports mention one changed module."""
+    changed_stem = Path(changed_path).stem
+    test_stem = Path(test_file).stem
+    if changed_stem in test_stem or test_stem.removeprefix("test_") in changed_stem:
+        return True
+    return any(term in text and re.search(rf"\b{re.escape(term)}\b", text) for term in terms)
+
+
 def _name_based_test_selection(
     project_root: Path,
     changed: list[str],
@@ -386,18 +413,9 @@ def _name_based_test_selection(
     source_root: str,
 ) -> dict[str, set[str]]:
     """Bounded fallback: test files whose name/import mentions a changed module."""
-    root = source_root.strip("/")
-    non_test = [f for f in changed if not is_test_path(f)]
-    if not non_test:
+    terms = _changed_terms(changed, source_root)
+    if not terms:
         return {}
-    terms: dict[str, set[str]] = {}
-    for path in non_test:
-        stem = Path(path).stem
-        dotted = path[: -len(".py")] if path.endswith(".py") else path
-        if root and dotted.startswith(f"{root}/"):
-            dotted = dotted[len(root) + 1 :]
-        dotted = dotted.replace("/", ".")
-        terms[path] = {t for t in (stem, dotted) if len(t) >= 3 and t != "__init__"}
     linked: dict[str, set[str]] = {}
     for test_file in discovered_tests:
         if test_file in changed:
@@ -407,15 +425,8 @@ def _name_based_test_selection(
             text = (project_root / test_file).read_text(encoding="utf-8", errors="replace")[:262144]
         except OSError:
             continue
-        test_stem = Path(test_file).stem
         for changed_path, changed_terms in terms.items():
-            changed_stem = Path(changed_path).stem
-            name_match = changed_stem in test_stem or test_stem.replace("test_", "") in changed_stem
-            import_match = any(
-                term in text and re.search(rf"\b{re.escape(term)}\b", text)
-                for term in changed_terms
-            )
-            if name_match or import_match:
+            if _test_matches_changed(test_file, changed_path, changed_terms, text):
                 linked.setdefault(test_file, set()).add(changed_path)
     return linked
 
@@ -504,14 +515,14 @@ def _expand_argv(
     argv: Sequence[str], files: Sequence[str], tests: TestSelection
 ) -> tuple[str, ...] | None:
     """Expand `{files}` / `{tests}` placeholders; None means skip the command."""
-    has_tests_placeholder = any(token == "{tests}" for token in argv)
+    has_tests_placeholder = any(token == _TESTS_PLACEHOLDER for token in argv)
     if has_tests_placeholder and not tests.files and tests.reason != "full-suite":
         return None
     expanded: list[str] = []
     for token in argv:
-        if token == "{files}":
+        if token == _FILES_PLACEHOLDER:
             expanded.extend(files)
-        elif token == "{tests}":
+        elif token == _TESTS_PLACEHOLDER:
             if tests.reason != "full-suite":
                 expanded.extend(tests.files)
         else:
@@ -549,8 +560,11 @@ def _default_plans(
     """Build the default pyrefly/ruff/targeted-or-full test/repro plans."""
     plans: list[_Plan] = []
     checker_templates: tuple[tuple[CommandKind, tuple[str, ...]], ...] = (
-        ("typecheck", (config.python, "-m", "pyrefly", "check", "--", "{files}")),
-        ("lint", (config.python, "-m", "ruff", "check", "--", "{files}")),
+        (
+            "typecheck",
+            (config.python, "-m", "pyrefly", "check", "--", _FILES_PLACEHOLDER),
+        ),
+        ("lint", (config.python, "-m", "ruff", "check", "--", _FILES_PLACEHOLDER)),
     )
     for kind, template in checker_templates:
         argv = _expand_argv(template, files, tests)
@@ -567,7 +581,9 @@ def _default_plans(
     if tests.reason == "full-suite":
         test_argv = (config.python, "-m", "pytest", "-q")
     elif tests.files:
-        test_argv = _expand_argv((config.python, "-m", "pytest", "-q", "{tests}"), files, tests)
+        test_argv = _expand_argv(
+            (config.python, "-m", "pytest", "-q", _TESTS_PLACEHOLDER), files, tests
+        )
     if test_argv is not None:
         plans.append(
             _Plan(
@@ -776,6 +792,113 @@ def _failure_evidence(
     )
 
 
+def _missing_toolchain_evidence(plans: Sequence[_Plan]) -> Evidence:
+    """Evidence for commands refused because the configured toolchain is missing."""
+    records = [
+        CommandEvidence(
+            ref=_command_ref(plan.kind, shlex.join(plan.argv), "could_not_run", None, "", "", None),
+            kind=plan.kind,
+            argv=plan.argv,
+            command=shlex.join(plan.argv),
+            outcome="could_not_run",
+            reason=plan.missing_reason,
+            files=plan.files,
+        )
+        for plan in plans
+    ]
+    return Evidence(
+        commands=tuple(record.command for record in records),
+        output="",
+        results=tuple(records),
+        status="could_not_run",
+        reason=plans[0].missing_reason or "toolchain missing",
+    )
+
+
+def _combined_output(records: Sequence[CommandEvidence]) -> str:
+    """Join command stdout/stderr for the legacy top-level output field."""
+    return "\n\n".join(
+        "\n".join(part for part in (record.stdout, record.stderr) if part.strip())
+        for record in records
+    )
+
+
+def _non_clean_reason(records: Sequence[CommandEvidence], status: Outcome) -> str | None:
+    """Return a concrete reason for a non-clean aggregate status, if any."""
+    if status not in ("could_not_run", "timeout", "cancelled"):
+        return None
+    reasons = [record.reason for record in records if record.outcome == status and record.reason]
+    return "; ".join(dict.fromkeys(reasons)) or f"verifier completed with {status}"
+
+
+def _evidence_from_records(
+    records: Sequence[CommandEvidence], status: Outcome, environment: EnvironmentIdentity
+) -> Evidence:
+    """Assemble final Evidence from verified command records and log the outcome."""
+    return Evidence(
+        commands=tuple(record.command for record in records),
+        output=_combined_output(records),
+        results=tuple(records),
+        status=status,
+        environment=environment,
+        reason=_non_clean_reason(records, status),
+    )
+
+
+def _run_verified(
+    project_root: Path,
+    verifier_config: VerifierConfig,
+    plans: Sequence[_Plan],
+    *,
+    sandbox_factory: SandboxFactory | None,
+    cancel: threading.Event | None,
+    toolchain_root: Path | None,
+) -> Evidence:
+    """Prove isolation, execute the planned commands and turn failures into absence."""
+    try:
+        with open_sandbox(
+            project_root,
+            verifier_config.limits,
+            sandbox_factory,
+            toolchain_root=toolchain_root,
+        ) as sandbox:
+            proof = sandbox.prove()
+            environment = EnvironmentIdentity(
+                backend=proof.backend,
+                identity=proof.identity or "unavailable",
+                checks=proof.checks,
+            )
+            if not proof.proven:
+                reason = f"isolation not proven: {proof.reason or 'unknown failure'}"
+                log.warning("Verifier did not run: %s.", reason)
+                return _failure_evidence(
+                    status="could_not_run", reason=reason, environment=environment
+                )
+            records, status = _verify_plans(
+                plans,
+                config=verifier_config,
+                sandbox=sandbox,
+                cancel=cancel,
+                environment=environment,
+            )
+    except Exception as exc:
+        log.warning("Sandbox failed; verifier did not run.", exc_info=True)
+        return _failure_evidence(
+            status="could_not_run",
+            reason=f"sandbox unavailable: {type(exc).__name__}: {exc}",
+        )
+    if not records:  # pragma: no cover - plans is non-empty when called
+        return _failure_evidence(status="could_not_run", reason="no command was run")
+    evidence = _evidence_from_records(records, status, environment)
+    log.info(
+        "Execution verifier finished.",
+        commands=len(records),
+        status=status,
+        environment=environment.identity,
+    )
+    return evidence
+
+
 def collect_evidence(
     project_root: Path,
     changed_files: tuple[str, ...],
@@ -827,88 +950,17 @@ def collect_evidence(
         log.info("No evidence: %s.", reason)
         return _failure_evidence(status="could_not_run", reason=reason)
     if all(plan.missing_reason is not None for plan in plans):
-        reason = plans[0].missing_reason or "toolchain missing"
-        log.warning("Verifier could not run: %s.", reason)
-        records = [
-            CommandEvidence(
-                ref=_command_ref(
-                    plan.kind, shlex.join(plan.argv), "could_not_run", None, "", "", None
-                ),
-                kind=plan.kind,
-                argv=plan.argv,
-                command=shlex.join(plan.argv),
-                outcome="could_not_run",
-                reason=plan.missing_reason,
-                files=plan.files,
-            )
-            for plan in plans
-        ]
-        return Evidence(
-            commands=tuple(record.command for record in records),
-            output="",
-            results=tuple(records),
-            status="could_not_run",
-            reason=reason,
-        )
-    try:
-        with open_sandbox(
-            project_root,
-            verifier_config.limits,
-            sandbox_factory,
-            toolchain_root=toolchain_root,
-        ) as sandbox:
-            proof = sandbox.prove()
-            environment = EnvironmentIdentity(
-                backend=proof.backend,
-                identity=proof.identity or "unavailable",
-                checks=proof.checks,
-            )
-            if not proof.proven:
-                reason = f"isolation not proven: {proof.reason or 'unknown failure'}"
-                log.warning("Verifier did not run: %s.", reason)
-                return _failure_evidence(
-                    status="could_not_run", reason=reason, environment=environment
-                )
-            assert environment is not None  # proof.proven implies an identity
-            records, status = _verify_plans(
-                plans,
-                config=verifier_config,
-                sandbox=sandbox,
-                cancel=cancel,
-                environment=environment,
-            )
-    except Exception as exc:
-        log.warning("Sandbox failed; verifier did not run.", exc_info=True)
-        return _failure_evidence(
-            status="could_not_run",
-            reason=f"sandbox unavailable: {type(exc).__name__}: {exc}",
-        )
-    if not records:  # pragma: no cover - plans non-empty guard above
-        return _failure_evidence(status="could_not_run", reason="no command was run")
-    reason = None
-    if status in ("could_not_run", "timeout", "cancelled"):
-        reasons = [r.reason for r in records if r.outcome == status and r.reason]
-        reason = "; ".join(dict.fromkeys(reasons)) or f"verifier completed with {status}"
-    output = "\n\n".join(
-        "\n".join(part for part in (record.stdout, record.stderr) if part.strip())
-        for record in records
+        evidence = _missing_toolchain_evidence(plans)
+        log.warning("Verifier could not run: %s.", evidence.reason)
+        return evidence
+    return _run_verified(
+        project_root,
+        verifier_config,
+        plans,
+        sandbox_factory=sandbox_factory,
+        cancel=cancel,
+        toolchain_root=toolchain_root,
     )
-    evidence = Evidence(
-        commands=tuple(record.command for record in records),
-        output=output,
-        results=tuple(records),
-        status=status,
-        environment=environment,
-        reason=reason,
-    )
-    log.info(
-        "Execution verifier finished.",
-        files=len(files),
-        commands=len(records),
-        status=status,
-        environment=environment.identity,
-    )
-    return evidence
 
 
 def evidence_status_for(evidence: Evidence | None) -> VerifierStatus:
@@ -928,6 +980,47 @@ def _output_mentions_finding(result: CommandEvidence, finding: Finding) -> bool:
     return f"{finding.file}:{finding.line}" in combined
 
 
+def _result_priority(result: CommandEvidence, finding: Finding) -> int | None:
+    """Priority of a failed result as evidence for one finding (lower wins)."""
+    if result.outcome != "ran_failed":
+        return None
+    scope_match = not result.files or finding.file in result.files
+    if result.kind == "repro" and scope_match:
+        return 0
+    if result.kind == "test" and scope_match:
+        return 1
+    if result.kind in ("typecheck", "lint") and _output_mentions_finding(result, finding):
+        return 2
+    return None
+
+
+def _best_evidence(finding: Finding, results: Sequence[CommandEvidence]) -> CommandEvidence | None:
+    """The highest-priority command that backs one finding, if any."""
+    matched = [
+        (priority, result)
+        for result in results
+        if (priority := _result_priority(result, finding)) is not None
+    ]
+    if not matched:
+        return None
+    matched.sort(key=lambda item: item[0])  # type: ignore[arg-type,return-value]
+    return matched[0][1]
+
+
+def _finding_update(finding: Finding, result: CommandEvidence | None) -> dict[str, object]:
+    """Verifier-owned fields and confidence update for one annotated finding."""
+    if result is None:
+        return {"evidence_kind": "static", "repro_command": None, "evidence_ref": None}
+    update: dict[str, object] = {
+        "evidence_kind": result.evidence_kind,
+        "repro_command": result.command,
+        "evidence_ref": result.ref,
+    }
+    if result.kind in ("test", "repro"):
+        update["confidence"] = min(100, finding.confidence + EVIDENCE_CONFIDENCE_BONUS)
+    return update
+
+
 def annotate_findings(findings: Sequence[Finding], evidence: Evidence | None) -> list[Finding]:
     """Attach evidence_kind/repro_command/evidence_ref to every finding (#786).
 
@@ -939,41 +1032,10 @@ def annotate_findings(findings: Sequence[Finding], evidence: Evidence | None) ->
     here — absence of evidence never refutes a claim.
     """
     results = evidence.results if evidence is not None else ()
-    annotated: list[Finding] = []
-    for finding in findings:
-        candidates: list[tuple[int, CommandEvidence]] = []
-        for result in results:
-            if result.outcome != "ran_failed":
-                continue
-            scope_match = not result.files or finding.file in result.files
-            if result.kind == "repro" and scope_match:
-                candidates.append((0, result))
-            elif result.kind == "test" and scope_match:
-                candidates.append((1, result))
-            elif result.kind in ("typecheck", "lint") and _output_mentions_finding(result, finding):
-                candidates.append((2, result))
-        if not candidates:
-            annotated.append(
-                finding.model_copy(
-                    update={
-                        "evidence_kind": "static",
-                        "repro_command": None,
-                        "evidence_ref": None,
-                    }
-                )
-            )
-            continue
-        candidates.sort(key=lambda item: item[0])
-        result = candidates[0][1]
-        update: dict[str, object] = {
-            "evidence_kind": result.evidence_kind,
-            "repro_command": result.command,
-            "evidence_ref": result.ref,
-        }
-        if result.kind in ("test", "repro"):
-            update["confidence"] = min(100, finding.confidence + EVIDENCE_CONFIDENCE_BONUS)
-        annotated.append(finding.model_copy(update=update))
-    return annotated
+    return [
+        finding.model_copy(update=_finding_update(finding, _best_evidence(finding, results)))
+        for finding in findings
+    ]
 
 
 def apply_evidence(result: ReviewResult, evidence: Evidence | None) -> ReviewResult:
@@ -991,34 +1053,40 @@ def apply_evidence(result: ReviewResult, evidence: Evidence | None) -> ReviewRes
     )
 
 
+def _env_timeout(raw: str) -> float:
+    """Parse the optional wall-clock timeout override safely."""
+    if not raw:
+        return float(EVIDENCE_TIMEOUT_S)
+    try:
+        parsed = float(raw)
+    except ValueError:
+        log.warning("Invalid verifier timeout; using default.", value=raw)
+        return float(EVIDENCE_TIMEOUT_S)
+    if parsed <= 0:
+        log.warning("Non-positive verifier timeout; using default.", value=raw)
+        return float(EVIDENCE_TIMEOUT_S)
+    return parsed
+
+
+def _env_repro(raw: str) -> tuple[str, ...] | None:
+    """Parse the optional trusted reproduction command into argv."""
+    if not raw:
+        return None
+    try:
+        argv = tuple(shlex.split(raw))
+    except ValueError as exc:
+        log.warning("Invalid reproduction command ignored.", error=str(exc))
+        return None
+    return argv or None
+
+
 def verifier_config_from_env(env: Mapping[str, str]) -> VerifierConfig:
     """Build trusted verifier config from operator environment variables."""
-    raw_timeout = (env.get(TIMEOUT_FLAG) or "").strip()
-    timeout_s = float(EVIDENCE_TIMEOUT_S)
-    if raw_timeout:
-        try:
-            parsed = float(raw_timeout)
-        except ValueError:
-            log.warning("Invalid verifier timeout; using default.", value=raw_timeout)
-        else:
-            if parsed > 0:
-                timeout_s = parsed
-            else:
-                log.warning("Non-positive verifier timeout; using default.", value=raw_timeout)
-    raw_repro = (env.get(REPRO_COMMAND_FLAG) or "").strip()
-    repro: tuple[str, ...] | None = None
-    if raw_repro:
-        try:
-            argv = tuple(shlex.split(raw_repro))
-        except ValueError as exc:
-            log.warning("Invalid reproduction command ignored.", error=str(exc))
-        else:
-            if argv:
-                repro = argv
+    timeout_s = _env_timeout((env.get(TIMEOUT_FLAG) or "").strip())
     return VerifierConfig(
         timeout_s=timeout_s,
         full_suite=(env.get(FULL_SUITE_FLAG) or "").strip() == "1",
-        repro_command=repro,
+        repro_command=_env_repro((env.get(REPRO_COMMAND_FLAG) or "").strip()),
         limits=SandboxLimits(timeout_s=timeout_s),
     )
 
