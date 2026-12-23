@@ -2496,6 +2496,70 @@ def main():
     )
 
 
+def test_a_same_file_class_method_call_resolves() -> None:
+    """`Util.apply(work)` resolves to the same file's class method (#703)."""
+    code = """
+class Util:
+    @staticmethod
+    def apply(fn):
+        return fn()
+
+def work():
+    pass
+
+def go():
+    Util.apply(work)
+"""
+    nodes, edges = PythonExtractor().parse(code, "src/mod.py")
+    result, _ = ResolverEngine(nodes, edges).resolve()
+    calls = {(e.source, e.target) for e in result if e.type is EdgeType.CALLS}
+    assert ("src.mod.go", "src.mod.Util.apply") in calls
+    assert ("src.mod.go", "src.mod.work") in calls
+
+
+def test_a_same_file_class_method_call_walks_the_bases() -> None:
+    """`Child.ping()` resolves to the method its base defines (#703, #632 gap 2)."""
+    code = """
+class Base:
+    def ping(self):
+        pass
+
+class Child(Base):
+    def own(self):
+        pass
+
+def go():
+    Child.ping()
+    Child.own()
+"""
+    nodes, edges = PythonExtractor().parse(code, "src/mod.py")
+    result, _ = ResolverEngine(nodes, edges).resolve()
+    calls = {(e.source, e.target) for e in result if e.type is EdgeType.CALLS}
+    assert ("src.mod.go", "src.mod.Base.ping") in calls
+    assert ("src.mod.go", "src.mod.Child.own") in calls
+
+
+def test_an_imported_subclass_method_call_walks_the_bases() -> None:
+    """`from pkg.base import Child; Child.ping()` lands on Base.ping (#632 gap 2)."""
+    base = """
+class Base:
+    def ping(self):
+        pass
+
+class Child(Base):
+    pass
+"""
+    use = """
+from pkg.base import Child
+
+def go():
+    Child.ping()
+"""
+    resolved = _resolve_two("pkg/base.py", base, "pkg/use.py", use)
+    calls = {(e.source, e.target) for e in resolved if e.type is EdgeType.CALLS}
+    assert ("pkg.use.go", "pkg.base.Base.ping") in calls
+
+
 def test_a_field_chain_on_a_library_type_keeps_its_library_target() -> None:
     """No declared attribute to follow on a library type: the call still names it."""
     code = """
