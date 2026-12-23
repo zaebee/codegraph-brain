@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "label": "graph status",
-  "message": "healthy",
-  "color": "brightgreen",
+  "message": "unhealthy",
+  "color": "red",
   "namedLogo": "graphql",
   "cacheSeconds": 3600
 }
