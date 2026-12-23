@@ -404,6 +404,21 @@ def _resource_violation(root_pid: int, limits: SandboxLimits) -> str | None:
     return None
 
 
+def _poll_streams(
+    selector: selectors.BaseSelector,
+    buffers: dict[str, bytearray],
+    deadline: float,
+    limit: int,
+) -> tuple[bool, bool]:
+    """Select ready streams once; return (overflowed, had_events)."""
+    remaining = max(0.0, deadline - time.monotonic())
+    events = selector.select(timeout=min(0.05, remaining))
+    overflow = False
+    for key, _mask in events:
+        overflow = _drain_event(selector, buffers, limit, key) or overflow
+    return overflow, bool(events)
+
+
 def _wait_step(
     proc: subprocess.Popen[bytes],
     selector: selectors.BaseSelector,
@@ -421,16 +436,12 @@ def _wait_step(
     if violation is not None:
         return None, violation, False
     if selector.get_map():
-        remaining = max(0.0, deadline - time.monotonic())
-        events = selector.select(timeout=min(0.05, remaining))
-        overflow = False
-        for key, _mask in events:
-            overflow = _drain_event(selector, buffers, limit, key) or overflow
-        return ("poll" if events else None), None, overflow
-    if proc.poll() is None:
-        time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
-        return "sleep", None, False
-    return "exited", None, False
+        overflow, active = _poll_streams(selector, buffers, deadline, limit)
+        return ("poll" if active else None), None, overflow
+    if proc.poll() is not None:
+        return "exited", None, False
+    time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+    return "sleep", None, False
 
 
 def _pump_streams(

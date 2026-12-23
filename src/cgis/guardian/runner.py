@@ -14,7 +14,7 @@ from cgis.guardian.collector import ContextCollector
 from cgis.guardian.diff_index import diff_line_content
 from cgis.guardian.findings import ReviewResult
 from cgis.guardian.github_poster import post_inline_review
-from cgis.guardian.metrics import SkepticRecord, record_review
+from cgis.guardian.metrics import ReviewStatus, SkepticRecord, record_review
 from cgis.guardian.providers.anthropic import (
     DEFAULT_ANTHROPIC_MODEL,
     DEFAULT_EFFORT,
@@ -661,7 +661,10 @@ async def run_guardian(
         # flagged something, skeptic killed it" — not a clean LGTM. A verifier
         # that did not run clean cannot make the review look clean either.
         lgtm=is_lgtm(result),
-        parse_failed=result.parse_failed,
+        status=ReviewStatus(
+            parse_failed=result.parse_failed,
+            verifier_status=result.verifier_status,
+        ),
         skeptic=SkepticRecord(
             model=skeptic[1] if skeptic else None,
             status=result.skeptic_status,
@@ -672,7 +675,6 @@ async def run_guardian(
         chunk_count=routed.chunk_count,
         duration_s=duration_s,
         review_fingerprint=review_fingerprint,
-        verifier_status=result.verifier_status,
         metrics_path=metrics_path,
     )
     return report + footer, posted
