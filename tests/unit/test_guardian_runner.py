@@ -38,10 +38,16 @@ class _FakeProvider(BaseProvider):
 
     name: ClassVar[str] = "gemini"
 
-    def __init__(self, response: str = _VALID_JSON) -> None:
-        """Store the canned response."""
+    def __init__(self, response: str = _VALID_JSON, effort: str | None = None) -> None:
+        """Store the canned response and optional effort."""
         super().__init__()
         self._response = response
+        self._effort = effort
+
+    @property
+    def effort(self) -> str | None:
+        """The effort this stand-in reports, as a real provider would."""
+        return self._effort
 
     async def generate_content(
         self,
@@ -111,6 +117,27 @@ def test_build_footer_includes_model_and_tokens() -> None:
     assert "m1" in footer
     assert "12" in footer
     assert "2/4" in footer
+
+
+def test_build_footer_shows_effort_when_the_provider_has_one() -> None:
+    """A provider's effort is part of which reviewer ran (#728)."""
+    footer = build_footer(
+        model="claude-haiku-5-5",
+        effort="medium",
+        usage=ProviderUsage(prompt_tokens=10, completion_tokens=2),
+        stats={},
+    )
+    assert "effort medium" in footer
+
+
+def test_build_footer_omits_effort_when_the_provider_has_none() -> None:
+    """Providers without an effort knob keep the previous footer."""
+    footer = build_footer(
+        model="gemini-2.5-flash",
+        usage=ProviderUsage(prompt_tokens=10, completion_tokens=2),
+        stats={},
+    )
+    assert "effort" not in footer
 
 
 def test_build_skeptic_provider_default_is_other_provider() -> None:
@@ -391,6 +418,25 @@ async def test_run_guardian_forwards_the_fingerprint_to_the_metrics_row(tmp_path
     )
     entry = json.loads(metrics.read_text().splitlines()[0])
     assert entry["review_fingerprint"] == _FP
+
+
+async def test_run_guardian_records_the_provider_effort_in_the_metrics_and_footer(
+    tmp_path: Path,
+) -> None:
+    """Two runs of the same model at different efforts must not look identical (#728)."""
+    metrics = tmp_path / "m.jsonl"
+    collector = ContextCollector(project_root=tmp_path)
+    report, _posted = await run_guardian(
+        provider=_FakeProvider(effort="medium"),
+        model="claude-haiku-5-5",
+        collector=collector,
+        pr=152,
+        metrics_path=metrics,
+        review_fingerprint=_FP,
+    )
+    entry = json.loads(metrics.read_text().splitlines()[0])
+    assert entry["effort"] == "medium"
+    assert "effort medium" in report
 
 
 # ---------------------------------------------------------------------------

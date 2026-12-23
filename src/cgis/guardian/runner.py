@@ -521,9 +521,12 @@ def build_footer(
     usage: ProviderUsage,
     stats: dict[str, int],
     result: ReviewResult | None = None,
+    effort: str | None = None,
 ) -> str:
-    """Build the markdown footer with model, token usage, graph coverage and skeptic reach."""
+    """Build the markdown footer with model, effort, usage, graph coverage and skeptic reach."""
     parts = [f"🤖 **{model}**"]
+    if effort is not None:
+        parts.append(f"effort {effort}")
     if usage.total_tokens > 0:
         parts.append(
             f"{usage.prompt_tokens:,} prompt + {usage.completion_tokens:,} completion"
@@ -606,6 +609,7 @@ async def run_guardian(
     # (live finding on PR #157 — inline reviews arrived footerless).
     footer = build_footer(
         model=model,
+        effort=provider.effort,
         usage=provider.cumulative_usage,
         stats=collector.graph_stats,
         result=result,
@@ -633,6 +637,7 @@ async def run_guardian(
 
     record_review(
         model=model,
+        effort=provider.effort,
         pr=pr,
         prompt_tokens=provider.cumulative_usage.prompt_tokens,
         completion_tokens=provider.cumulative_usage.completion_tokens,

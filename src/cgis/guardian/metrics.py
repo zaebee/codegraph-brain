@@ -142,18 +142,25 @@ def record_review(
     chunk_count: int | None = None,
     duration_s: float | None = None,
     review_fingerprint: str | None = None,
+    effort: str | None = None,
     metrics_path: Path = _DEFAULT_METRICS_FILE,
 ) -> Path:
     """Append one review entry to the metrics JSONL file and return the path.
 
     Counts come from the structured ReviewResult — no text parsing.
     Note: lgtm is False on parse_failed runs even though findings_total == 0.
+
+    ``effort`` is the provider's thinking effort (``provider.effort``), or None
+    for providers without such a knob and for rows written before it was
+    recorded. It is recorded beside the model because two runs of the same
+    model at different efforts are different reviewers (#728).
     """
     skeptic = skeptic or SkepticRecord()
     entry = {
         "timestamp": datetime.now(UTC).isoformat(),
         "pr": pr,
         "model": model,
+        "effort": effort,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": prompt_tokens + completion_tokens,
