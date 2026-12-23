@@ -1211,7 +1211,13 @@ def _result_priority(result: CommandEvidence, finding: Finding) -> int | None:
     ):
         return 0
     if result.kind == "test" and finding.file in result.files:
-        return 1
+        # One command may cover several changed sources when a test file (or a
+        # scope group) references all of them. Membership alone cannot say
+        # which source failed, so only boost an unmentioned source when the
+        # target covers a single non-test source.
+        sources = tuple(f for f in result.files if not is_test_path(f))
+        if len(sources) <= 1 or _output_mentions_file(result, finding.file):
+            return 1
     if result.kind in ("typecheck", "lint") and _output_mentions_finding(result, finding):
         return 2
     return None

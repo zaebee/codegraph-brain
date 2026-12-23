@@ -1515,3 +1515,34 @@ class TestReviewVerificationRegressions:
             ].evidence_kind
             == "static"
         )
+
+    def test_shared_test_covering_two_sources_does_not_back_unmentioned_source(self) -> None:
+        """A test covering A and B cannot mark both when its output names neither."""
+        record = CommandEvidence(
+            ref="r",
+            kind="test",
+            argv=("python", "-m", "pytest", "tests/test_ab.py"),
+            command="python -m pytest tests/test_ab.py",
+            outcome="ran_failed",
+            exit_code=1,
+            stdout="FAILED tests/test_ab.py::test_ab",
+            duration_s=0.1,
+            files=("src/a.py", "src/b.py", "tests/test_ab.py"),
+        )
+        evidence = Evidence(results=(record,), status="ran_failed")
+        findings = [
+            _FINDING.model_copy(update={"file": "src/a.py"}),
+            _FINDING.model_copy(update={"file": "src/b.py"}),
+        ]
+        annotated = annotate_findings(findings, evidence)
+        assert [f.evidence_kind for f in annotated] == ["static", "static"]
+        assert [f.confidence for f in annotated] == [
+            _FINDING.confidence,
+            _FINDING.confidence,
+        ]
+
+        named = record.model_copy(update={"stdout": "src/a.py:1: AssertionError"})
+        annotated_named = annotate_findings(
+            findings, Evidence(results=(named,), status="ran_failed")
+        )
+        assert [f.evidence_kind for f in annotated_named] == ["test", "static"]
