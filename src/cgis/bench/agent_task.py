@@ -30,7 +30,6 @@ ANSWER_FORMAT = (
     "Do not modify any files."
 )
 
-_CALL_PARENS = re.compile(r"\(.*\)$")
 _LINE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
 #: A Go method declaration as an agent may quote it: `func (r *Raft) setState`.
 #: Possessive quantifiers: nothing is given back, so the match is linear (Sonar S8786;
@@ -209,7 +208,13 @@ def normalize_symbol(name: str) -> str:
     s = _GO_RECEIVER.sub(r"\1\2", s)  # one arm matches; the other is empty
     if "/" in s:  # `raft/api.go`, never the dotted module `cgis.languages.go`
         s = _GO_FILE_EXT.sub("", s)
-    s = _CALL_PARENS.sub("", s)
+    if s.endswith(")"):
+        # Strip a trailing call suffix without backtracking: `\(.*\)$` was
+        # quadratic on many `(` with no closing `)` (Sonar S8786, #654). Only
+        # the final line can match, because `.` never crossed a newline.
+        paren = s.find("(", s.rfind("\n") + 1)
+        if paren != -1:
+            s = s[:paren]
     s = s.replace("::", ".").replace(":", ".").replace("/", ".").replace("\\", ".")
     for ext in (".py.", ".tsx.", ".ts.", ".jsx.", ".js."):
         s = s.replace(ext, ".")
