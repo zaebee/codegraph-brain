@@ -141,6 +141,8 @@ class TestTheVendorSplit:
             ("ministral-8b-latest", "mistral"),
             ("Gemini-2.5-Flash", "gemini"),
             ("claude-haiku-5-5", "anthropic"),
+            ("glm-5.3-flash", "zai"),
+            ("glm-5.4", "zai"),
             ("gpt-5", "unknown"),
             ("", "unknown"),
         ],

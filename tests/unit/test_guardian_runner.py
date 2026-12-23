@@ -17,7 +17,9 @@ from cgis.guardian.findings import ReviewResult
 from cgis.guardian.providers.base import BaseProvider, ProviderUsage
 from cgis.guardian.providers.mistral import MistralProvider
 from cgis.guardian.providers.ollama import OllamaProvider
+from cgis.guardian.providers.openai import DEFAULT_OPENAI_BASE_URL, OpenAIProvider
 from cgis.guardian.providers.opencode import DEFAULT_OPENCODE_MODEL, OpenCodeProvider
+from cgis.guardian.providers.zai import DEFAULT_ZAI_BASE_URL, ZAIProvider
 from cgis.guardian.recording import load_finder_recording
 from cgis.guardian.runner import (
     DEFAULT_GEMINI_MODEL,
@@ -290,8 +292,106 @@ def test_build_provider_unknown_lists_every_provider_there_is() -> None:
         "anthropic",
         "opencode-go",
         "opencode",
+        "zai",
+        "openai",
     ):
         assert name in message
+
+
+def test_build_provider_zai_requires_key_and_explicit_model() -> None:
+    """Z.ai has no default model and is never auto-selected by a stray key."""
+    with pytest.raises(RuntimeError, match="ZAI_API_KEY"):
+        build_provider({"GUARDIAN_PROVIDER": "zai", "GUARDIAN_MODEL": "glm-5.3-flash"})
+    with pytest.raises(RuntimeError, match=r"GUARDIAN_MODEL must name a Z.ai model"):
+        build_provider({"GUARDIAN_PROVIDER": "zai", "ZAI_API_KEY": "k"})
+    with pytest.raises(RuntimeError, match="OPENCODE_API_KEY"):
+        build_provider({"ZAI_API_KEY": "k", "GUARDIAN_MODEL": "glm-5.3-flash"})
+
+
+def test_build_provider_zai_reads_endpoint_model_and_temperature() -> None:
+    """Coding Plan is the default endpoint; GUARDIAN_ZAI_BASE_URL overrides it."""
+    provider, model = build_provider(
+        {
+            "GUARDIAN_PROVIDER": "zai",
+            "ZAI_API_KEY": "k",
+            "GUARDIAN_MODEL": "glm-5.4",
+            "GUARDIAN_ZAI_BASE_URL": "https://api.z.ai/api/paas/v4/",
+            "GUARDIAN_TEMPERATURE": "0.2",
+        }
+    )
+    assert isinstance(provider, ZAIProvider)
+    assert model == "glm-5.4"
+    assert provider._base_url == "https://api.z.ai/api/paas/v4"  # noqa: SLF001
+    assert provider._temperature == 0.2  # noqa: SLF001
+
+    default_provider, _ = build_provider(
+        {"GUARDIAN_PROVIDER": "zai", "ZAI_API_KEY": "k", "GUARDIAN_MODEL": "glm-5.3-flash"}
+    )
+    assert isinstance(default_provider, ZAIProvider)
+    assert default_provider._base_url == DEFAULT_ZAI_BASE_URL  # noqa: SLF001
+
+
+def test_build_skeptic_provider_zai() -> None:
+    """A Z.ai skeptic needs both its key and GUARDIAN_SKEPTIC_MODEL."""
+    env = {
+        "GUARDIAN_SKEPTIC": "zai",
+        "GUARDIAN_SKEPTIC_MODEL": "glm-5.3-flash",
+        "ZAI_API_KEY": "k",
+    }
+    built = build_skeptic_provider(env, primary="gemini")
+    assert built is not None
+    provider, model = built
+    assert isinstance(provider, ZAIProvider)
+    assert model == "glm-5.3-flash"
+    assert provider._base_url == DEFAULT_ZAI_BASE_URL  # noqa: SLF001
+    assert build_skeptic_provider({"GUARDIAN_SKEPTIC": "zai"}, primary="gemini") is None
+    assert (
+        build_skeptic_provider({"GUARDIAN_SKEPTIC": "zai", "ZAI_API_KEY": "k"}, primary="gemini")
+        is None
+    )
+
+
+def test_build_provider_openai_reads_endpoint_and_model() -> None:
+    """The generic OpenAI-compatible provider requires a key, model and optional base URL."""
+    with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
+        build_provider({"GUARDIAN_PROVIDER": "openai", "GUARDIAN_MODEL": "m"})
+    with pytest.raises(RuntimeError, match="GUARDIAN_MODEL must name a model"):
+        build_provider({"GUARDIAN_PROVIDER": "openai", "OPENAI_API_KEY": "k"})
+    provider, model = build_provider(
+        {
+            "GUARDIAN_PROVIDER": "openai",
+            "OPENAI_API_KEY": "k",
+            "GUARDIAN_MODEL": "qwen3.8-max",
+            "OPENAI_BASE_URL": "https://dashscope.example/compatible-mode/v1/",
+            "GUARDIAN_TEMPERATURE": "0.2",
+        }
+    )
+    assert isinstance(provider, OpenAIProvider)
+    assert model == "qwen3.8-max"
+    assert provider._base_url == "https://dashscope.example/compatible-mode/v1"  # noqa: SLF001
+    assert provider._temperature == 0.2  # noqa: SLF001
+    default_provider, _ = build_provider(
+        {"GUARDIAN_PROVIDER": "openai", "OPENAI_API_KEY": "k", "GUARDIAN_MODEL": "m"}
+    )
+    assert isinstance(default_provider, OpenAIProvider)
+    assert default_provider._base_url == DEFAULT_OPENAI_BASE_URL  # noqa: SLF001
+
+
+def test_build_skeptic_provider_openai() -> None:
+    """A generic OpenAI-compatible skeptic needs its key and an explicit model."""
+    built = build_skeptic_provider(
+        {
+            "GUARDIAN_SKEPTIC": "openai",
+            "GUARDIAN_SKEPTIC_MODEL": "qwen3.8-max",
+            "OPENAI_API_KEY": "k",
+        },
+        primary="gemini",
+    )
+    assert built is not None
+    provider, model = built
+    assert isinstance(provider, OpenAIProvider)
+    assert model == "qwen3.8-max"
+    assert build_skeptic_provider({"GUARDIAN_SKEPTIC": "openai"}, primary="gemini") is None
 
 
 def test_build_skeptic_provider_ollama_cross_model() -> None:

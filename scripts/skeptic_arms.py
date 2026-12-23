@@ -403,6 +403,7 @@ _VENDOR_MARKERS: dict[str, tuple[str, ...]] = {
     "gemini": ("gemini",),
     "mistral": ("mistral", "codestral", "ministral", "magistral"),
     "anthropic": ("claude",),
+    "zai": ("glm",),
 }
 
 #: A model this table does not recognise. **Not** a third vendor — a refusal to
