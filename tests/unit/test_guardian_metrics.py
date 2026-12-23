@@ -385,6 +385,39 @@ def test_a_huge_file_with_no_newlines_is_refused_without_reading_it_all(tmp_path
         _record(path)
 
 
+def test_record_review_writes_the_effort(tmp_path: Path) -> None:
+    """The provider's effort lands beside the model (#728)."""
+    metrics = tmp_path / "m.jsonl"
+    record_review(
+        model="claude-haiku-5-5",
+        effort="medium",
+        pr=1,
+        prompt_tokens=10,
+        completion_tokens=2,
+        findings_total=0,
+        lgtm=True,
+        metrics_path=metrics,
+    )
+    entry = json.loads(metrics.read_text(encoding="utf-8").splitlines()[0])
+    assert entry["effort"] == "medium"
+
+
+def test_record_review_effort_defaults_to_none(tmp_path: Path) -> None:
+    """Providers without an effort knob, and rows written before it, record None."""
+    metrics = tmp_path / "m.jsonl"
+    record_review(
+        model="gemini-2.5-flash",
+        pr=1,
+        prompt_tokens=10,
+        completion_tokens=2,
+        findings_total=0,
+        lgtm=True,
+        metrics_path=metrics,
+    )
+    entry = json.loads(metrics.read_text(encoding="utf-8").splitlines()[0])
+    assert entry["effort"] is None
+
+
 def test_record_review_writes_the_fingerprint(tmp_path: Path) -> None:
     """A live CI review is attributable to a reviewer version.
 
