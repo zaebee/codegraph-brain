@@ -213,3 +213,32 @@ def test_unscored_findings_sort_after_scored_ones() -> None:
     body = render_report(ReviewResult(findings=[unscored, scored], summary="s"))
 
     assert body.index("judged high") < body.index("unjudged")
+
+
+def test_render_inline_comment_includes_evidence_fields() -> None:
+    """Anchored findings carry their evidence on the inline surface too."""
+    f = _FINDING.model_copy(
+        update={
+            "evidence_kind": "repro",
+            "repro_command": "python repro.py",
+            "evidence_ref": "abc123",
+        }
+    )
+    text = render_inline_comment(f, skeptic_model=None)
+    assert "Evidence: repro" in text
+    assert "python repro.py" in text
+    assert "abc123" in text
+
+
+def test_render_review_body_surfaces_failed_verifier_note() -> None:
+    """With visible findings the inline body still states a non-clean verifier outcome."""
+    f = _FINDING.model_copy(update={"evidence_kind": "static"})
+    result = ReviewResult(
+        findings=[f],
+        summary="s",
+        verifier_status="could_not_run",
+        verifier_note="isolation not proven",
+    )
+    body = render_review_body(result, outside=[])
+    assert "isolation not proven" in body
+    assert "not a verified-clean result" in body
