@@ -1401,7 +1401,7 @@ def ensure_graph(checkout: Path, db_path: Path, head_sha: str) -> None:
         timeout=1800,
     )
     if result.returncode != 0:
-        _msg = f"ingest exited {result.returncode}: {result.stderr.strip()[:300]}"
+        _msg = f"ingest exited {result.returncode}: {result.stderr.strip()[-300:]}"
         raise RuntimeError(_msg)
     db_path.with_name(db_path.name + COMMIT_MARKER_SUFFIX).write_text(head_sha, encoding="utf-8")
 
