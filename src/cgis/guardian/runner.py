@@ -28,6 +28,7 @@ from cgis.guardian.providers.ollama import (
     DEFAULT_OLLAMA_NUM_PREDICT,
     OllamaProvider,
 )
+from cgis.guardian.providers.openai import DEFAULT_OPENAI_BASE_URL, OpenAIProvider
 from cgis.guardian.providers.opencode import (
     DEFAULT_OPENCODE_BASE_URL,
     DEFAULT_OPENCODE_EFFORT,
@@ -35,6 +36,7 @@ from cgis.guardian.providers.opencode import (
     OpenCodeProvider,
 )
 from cgis.guardian.providers.openrouter import OpenRouterProvider
+from cgis.guardian.providers.zai import DEFAULT_ZAI_BASE_URL, ZAIProvider
 from cgis.guardian.recording import save_finder_recording
 from cgis.guardian.render import render_report
 
@@ -238,6 +240,57 @@ def _build_openrouter(
     )
 
 
+def _openai_base_url(env: Mapping[str, str]) -> str:
+    """OPENAI_BASE_URL, or OpenAI's public API when unset/blank."""
+    return (env.get("OPENAI_BASE_URL") or "").strip() or DEFAULT_OPENAI_BASE_URL
+
+
+def _build_openai(env: Mapping[str, str], model_override: str | None) -> tuple[BaseProvider, str]:
+    """Construct a generic OpenAI-compatible provider; key and model are required."""
+    key = env.get("OPENAI_API_KEY")
+    if not key:
+        _msg = "OPENAI_API_KEY must be set when GUARDIAN_PROVIDER=openai"
+        raise RuntimeError(_msg)
+    if not model_override:
+        _msg = (
+            "GUARDIAN_MODEL must name a model when GUARDIAN_PROVIDER=openai; there is no default."
+        )
+        raise RuntimeError(_msg)
+    provider = OpenAIProvider(
+        api_key=key,
+        model_name=model_override,
+        base_url=_openai_base_url(env),
+        temperature=temperature(env),
+    )
+    return provider, model_override
+
+
+def _zai_base_url(env: Mapping[str, str]) -> str:
+    """GUARDIAN_ZAI_BASE_URL, or the GLM Coding Plan endpoint when unset/blank."""
+    return (env.get("GUARDIAN_ZAI_BASE_URL") or "").strip() or DEFAULT_ZAI_BASE_URL
+
+
+def _build_zai(env: Mapping[str, str], model_override: str | None) -> tuple[BaseProvider, str]:
+    """Construct a ZAIProvider; ZAI_API_KEY and an explicit model are required."""
+    key = env.get("ZAI_API_KEY")
+    if not key:
+        _msg = "ZAI_API_KEY must be set when GUARDIAN_PROVIDER=zai"
+        raise RuntimeError(_msg)
+    if not model_override:
+        _msg = (
+            "GUARDIAN_MODEL must name a Z.ai model (e.g. 'glm-5.3-flash' or "
+            "'glm-5.4'); there is no default."
+        )
+        raise RuntimeError(_msg)
+    provider = ZAIProvider(
+        api_key=key,
+        model_name=model_override,
+        base_url=_zai_base_url(env),
+        temperature=temperature(env),
+    )
+    return provider, model_override
+
+
 def _opencode_base_url(env: Mapping[str, str]) -> str:
     """GUARDIAN_OPENCODE_BASE_URL, or the gateway's default when unset or blank.
 
@@ -364,6 +417,8 @@ def build_provider(env: Mapping[str, str]) -> tuple[BaseProvider, str]:
         "ollama": _build_ollama,
         "openrouter": _build_openrouter,
         "anthropic": _build_anthropic,
+        "zai": _build_zai,
+        "openai": _build_openai,
         # The issue's canonical selector is `opencode-go`, but the provider's
         # own `name` must stay `opencode` — the fingerprint derives its module
         # path from the name, and a hyphen would name `providers/opencode-go.py`
@@ -477,6 +532,46 @@ def _skeptic_gemini(
     return GeminiProvider(api_key=key, model_name=model), model
 
 
+def _skeptic_zai(
+    env: Mapping[str, str], model_override: str | None
+) -> tuple[BaseProvider, str] | None:
+    """A Z.ai skeptic; both the key and an explicit model are required."""
+    key = env.get("ZAI_API_KEY")
+    if not key or not model_override:
+        log.warning(
+            "Skeptic disabled: a zai skeptic needs ZAI_API_KEY and "
+            "GUARDIAN_SKEPTIC_MODEL; there is no default model."
+        )
+        return None
+    provider = ZAIProvider(
+        api_key=key,
+        model_name=model_override,
+        base_url=_zai_base_url(env),
+        temperature=temperature(env),
+    )
+    return provider, model_override
+
+
+def _skeptic_openai(
+    env: Mapping[str, str], model_override: str | None
+) -> tuple[BaseProvider, str] | None:
+    """A generic OpenAI-compatible skeptic; both the key and an explicit model are required."""
+    key = env.get("OPENAI_API_KEY")
+    if not key or not model_override:
+        log.warning(
+            "Skeptic disabled: an openai skeptic needs OPENAI_API_KEY and "
+            "GUARDIAN_SKEPTIC_MODEL; there is no default model."
+        )
+        return None
+    provider = OpenAIProvider(
+        api_key=key,
+        model_name=model_override,
+        base_url=_openai_base_url(env),
+        temperature=temperature(env),
+    )
+    return provider, model_override
+
+
 #: One builder per skeptic provider. A table rather than a chain of `if name ==`
 #: blocks: the chain reached cognitive complexity 18 against a limit of 15 when
 #: openrouter joined it (SonarCloud on #412), and each arm's requirements — which
@@ -490,6 +585,8 @@ _SKEPTIC_BUILDERS: dict[
     "mistral": _skeptic_mistral,
     "gemini": _skeptic_gemini,
     "anthropic": _skeptic_anthropic,
+    "zai": _skeptic_zai,
+    "openai": _skeptic_openai,
 }
 
 
@@ -499,7 +596,7 @@ def build_skeptic_provider(
     """Return (skeptic_provider, model) or None for single-pass (spec §5.5).
 
     Default skeptic = the provider opposite to the primary; GUARDIAN_SKEPTIC
-    overrides ('gemini'|'mistral'|'ollama'|'openrouter'|'anthropic'|'off');
+    overrides ('gemini'|'mistral'|'ollama'|'openrouter'|'anthropic'|'zai'|'openai'|'off');
     GUARDIAN_SKEPTIC_MODEL overrides the model, enabling
     same-provider/different-model pairs (incl. two distinct local Ollama models —
     a cross-model skeptic with no API cost). A missing API key / model degrades

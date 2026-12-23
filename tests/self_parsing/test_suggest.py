@@ -59,13 +59,19 @@ def test_cgis_guardian_nested_reads_below_flat(
     cross-community edges and Q fell 0.3516 → 0.3320, back under the threshold:
     split → borderline. That is the honest cost of correct layering, and the
     metric that actually tracks the layout got BETTER: divergence 0.7224 → 0.6705.
-    The load-bearing claim, D < 1.0, holds and strengthened.)"""
+    The load-bearing claim, D < 1.0, holds and strengthened.)
+
+    (Re-pinned in feat/786-zai-provider: adding two more providers,
+    providers/zai.py and providers/openai.py, tightened the providers/ cluster
+    and raised Q from 0.3375 to 0.3603, over the 0.35 split threshold —
+    borderline → split. Divergence moved 0.5629 → 0.5345, so the nested layout
+    stayed at least as aligned; the load-bearing claim D < 1.0 is unchanged.)"""
     store, _, _ = root_graph_data
     report = suggest_packages(
         store.db_path, prefix="cgis.guardian", with_calls=False, all_descendants=True
     )
-    assert report.verdict == "borderline"
-    assert report.modularity_q < 0.35  # under the split threshold → why it's 'borderline'
+    assert report.verdict == "split"
+    assert report.modularity_q >= 0.35  # at/over the split threshold → why it's 'split'
     assert report.divergence < 1.0  # nested → below the flat-package degenerate 1.0
 
 

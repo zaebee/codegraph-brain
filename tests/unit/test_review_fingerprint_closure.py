@@ -105,6 +105,27 @@ def test_the_shared_openai_compatible_helper_joins_the_closure() -> None:
     assert helper not in walk_closure(disk_reader, frozenset({"gemini"}))
 
 
+def test_the_zai_provider_joins_the_closure() -> None:
+    """A Z.ai reviewer is hashed only when it is active, and shares the OpenAI helper."""
+    zai = "src/cgis/guardian/providers/zai.py"
+    helper = "src/cgis/guardian/providers/openai_compatible.py"
+    assert zai not in walk_closure(disk_reader, frozenset({"gemini"}))
+    closure = walk_closure(disk_reader, frozenset({"zai"}))
+    assert zai in closure
+    assert helper in closure
+
+
+def test_the_generic_openai_provider_joins_the_closure() -> None:
+    """The generic OpenAI-compatible provider is independent of Z.ai's module."""
+    openai = "src/cgis/guardian/providers/openai.py"
+    zai = "src/cgis/guardian/providers/zai.py"
+    assert openai not in walk_closure(disk_reader, frozenset({"gemini"}))
+    closure = walk_closure(disk_reader, frozenset({"openai"}))
+    assert openai in closure
+    assert "src/cgis/guardian/providers/openai_compatible.py" in closure
+    assert zai not in closure
+
+
 def test_resolve_active_providers_is_the_union() -> None:
     """The shared helper both scripts call, so they cannot drift apart (#375).
 

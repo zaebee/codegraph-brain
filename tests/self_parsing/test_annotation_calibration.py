@@ -110,8 +110,12 @@ _GraphData = tuple[SQLiteStore, list[Node], list[Edge]]
 # and src/cgis/query/targeted_tests.py, plus 19 name references (379) for the
 # new classes/models and helpers those modules introduce. Both bands re-centred
 # on the branch measurement.
-_EXPECTED_ANNOTATION_REFERENCES = 1377
-_EXPECTED_NAME_REFERENCES = 379
+# Re-measured 2026-12-23 after adding the Z.ai and generic OpenAI-compatible
+# providers (src/cgis/guardian/providers/{zai,openai}.py, runner wiring and
+# the fingerprint known list): 1377 annotation / 379 name -> 1388 / 382
+# (+11 / +3). Both bands re-centred on the new measurement; tolerances unchanged.
+_EXPECTED_ANNOTATION_REFERENCES = 1388
+_EXPECTED_NAME_REFERENCES = 382
 _TOLERANCE = 60  # ~10% of the annotation band: ordinary code churn, not a lost source
 _NAME_REF_TOLERANCE = 25  # the name-reference band is smaller, so its band is too
 
