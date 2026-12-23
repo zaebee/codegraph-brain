@@ -1069,8 +1069,20 @@ if [ -n "$cache" ] && [ -d "$cache" ]; then
   mount --bind "$cache" "$root/cache/uv"
   mount -o remount,ro,bind "$root/cache/uv"
 fi
-exec /usr/sbin/chroot "$root" /usr/bin/prlimit --nproc="${procs}" -- \
-  /usr/bin/setpriv \
+chroot_bin="$(command -v chroot || true)"
+if [ -z "$chroot_bin" ]; then
+  for candidate in /usr/sbin/chroot /usr/bin/chroot /sbin/chroot /bin/chroot; do
+    if [ -x "$candidate" ]; then chroot_bin="$candidate"; break; fi
+  done
+fi
+if [ -z "$chroot_bin" ]; then
+  echo "chroot executable not found" >&2
+  exit 127
+fi
+prlimit_bin="$(command -v prlimit || echo /usr/bin/prlimit)"
+setpriv_bin="$(command -v setpriv || echo /usr/bin/setpriv)"
+exec "$chroot_bin" "$root" "$prlimit_bin" --nproc="${procs}" -- \
+  "$setpriv_bin" \
   --no-new-privs --securebits=+noroot \
   --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
   /bin/sh -c '
