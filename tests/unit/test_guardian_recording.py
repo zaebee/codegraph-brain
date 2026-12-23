@@ -69,3 +69,31 @@ def test_bench_still_re_exports_the_moved_names() -> None:
 
     assert bench.FinderRecording is FinderRecording
     assert bench.save_finder_recording is save_finder_recording
+
+
+def test_loading_a_recording_strips_verifier_fields(tmp_path: Path) -> None:
+    """A replay must not inherit the previous run's execution evidence."""
+    path = tmp_path / "rec.json"
+    annotated = _FINDING.model_copy(
+        update={
+            "evidence_kind": "test",
+            "repro_command": "pytest tests/test_a.py",
+            "evidence_ref": "ev-ref",
+        }
+    )
+    save_finder_recording(
+        path,
+        ReviewResult(
+            findings=[annotated],
+            summary="s",
+            verifier_status="ran_clean",
+            verifier_note="fabricated",
+        ),
+        "d",
+    )
+    loaded = load_finder_recording(path)
+    assert loaded.result.findings[0].evidence_kind is None
+    assert loaded.result.findings[0].repro_command is None
+    assert loaded.result.findings[0].evidence_ref is None
+    assert loaded.result.verifier_status == "off"
+    assert loaded.result.verifier_note is None

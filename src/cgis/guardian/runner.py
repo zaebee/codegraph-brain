@@ -14,7 +14,7 @@ from cgis.guardian.collector import ContextCollector
 from cgis.guardian.diff_index import diff_line_content
 from cgis.guardian.findings import ReviewResult
 from cgis.guardian.github_poster import post_inline_review
-from cgis.guardian.metrics import SkepticRecord, record_review
+from cgis.guardian.metrics import ReviewStatus, SkepticRecord, record_review
 from cgis.guardian.providers.anthropic import (
     DEFAULT_ANTHROPIC_MODEL,
     DEFAULT_EFFORT,
@@ -515,6 +515,19 @@ def build_skeptic_provider(
     return _SKEPTIC_BUILDERS[name](env, _model_from_env(env, "GUARDIAN_SKEPTIC_MODEL"))
 
 
+def is_lgtm(result: ReviewResult) -> bool:
+    """Whether a completed review may be counted as a clean LGTM (#786).
+
+    A verifier that could not run, timed out, was cancelled or reported a
+    failing command cannot make an empty finding list read back as clean.
+    """
+    return (
+        not result.findings
+        and not result.parse_failed
+        and result.verifier_status in ("off", "ran_clean")
+    )
+
+
 def build_footer(
     *,
     model: str,
@@ -537,6 +550,8 @@ def build_footer(
         parts.append(f"graph {stats.get('with_graph', 0)}/{stats['total']} files ({pct}%)")
     if result is not None and result.skeptic_total:
         parts.append(f"skeptic {result.skeptic_judged}/{result.skeptic_total}")
+    if result is not None and result.verifier_status != "off":
+        parts.append(f"verifier {result.verifier_status}")
     return "\n\n---\n> " + " · ".join(parts)
 
 
@@ -643,9 +658,13 @@ async def run_guardian(
         completion_tokens=provider.cumulative_usage.completion_tokens,
         findings_total=len(result.findings),
         # lgtm counts pre-skeptic findings on purpose: all-refuted is "finder
-        # flagged something, skeptic killed it" — not a clean LGTM.
-        lgtm=not result.findings and not result.parse_failed,
-        parse_failed=result.parse_failed,
+        # flagged something, skeptic killed it" — not a clean LGTM. A verifier
+        # that did not run clean cannot make the review look clean either.
+        lgtm=is_lgtm(result),
+        status=ReviewStatus(
+            parse_failed=result.parse_failed,
+            verifier_status=result.verifier_status,
+        ),
         skeptic=SkepticRecord(
             model=skeptic[1] if skeptic else None,
             status=result.skeptic_status,

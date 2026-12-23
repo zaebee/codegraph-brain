@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from cgis.guardian import runner
 from cgis.guardian.collector import ContextCollector
+from cgis.guardian.findings import ReviewResult
 from cgis.guardian.providers.base import BaseProvider, ProviderUsage
 from cgis.guardian.providers.mistral import MistralProvider
 from cgis.guardian.providers.ollama import OllamaProvider
@@ -25,6 +26,7 @@ from cgis.guardian.runner import (
     build_provider,
     build_skeptic_provider,
     impact_threshold,
+    is_lgtm,
     run_guardian,
 )
 
@@ -990,3 +992,13 @@ def test_build_skeptic_anthropic_with_a_temperature_stops_the_run() -> None:
     env = {"GUARDIAN_SKEPTIC": "anthropic", "ANTHROPIC_API_KEY": "k", "GUARDIAN_TEMPERATURE": "0.7"}
     with pytest.raises(RuntimeError, match="GUARDIAN_TEMPERATURE"):
         build_skeptic_provider(env, primary="mistral")
+
+
+def test_is_lgtm_requires_no_findings_and_a_clean_or_disabled_verifier() -> None:
+    """A failed/absent verifier cannot make an empty review count as clean."""
+    assert is_lgtm(ReviewResult(findings=[], summary="s"))
+    assert is_lgtm(ReviewResult(findings=[], summary="s", verifier_status="ran_clean"))
+    for status in ("could_not_run", "timeout", "cancelled", "ran_failed"):
+        result = ReviewResult(findings=[], summary="s", verifier_status=status)
+        assert is_lgtm(result) is False
+    assert is_lgtm(ReviewResult(findings=[], summary="s", parse_failed=True)) is False

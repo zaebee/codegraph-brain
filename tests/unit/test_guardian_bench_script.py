@@ -15,8 +15,9 @@ from typing import ClassVar
 import pytest
 from guardian_stubs import StubProvider
 
-from cgis.guardian.bench import GroundTruth
-from cgis.guardian.findings import ReviewResult
+from cgis.guardian.bench import FinderRecording, GroundTruth
+from cgis.guardian.evidence import CommandEvidence, Evidence
+from cgis.guardian.findings import Finding, ReviewResult
 from cgis.guardian.review_fingerprint import (
     compute_fingerprint,
     disk_reader,
@@ -378,3 +379,35 @@ def test_a_cap_or_price_that_cannot_trip_is_refused(
     """`nan` never compares >= anything, and a negative price pays the cap back."""
     with pytest.raises(ValueError, match=message):
         make_budget(cap, items, ["x"])
+
+
+@pytest.mark.asyncio
+async def test_replay_applies_execution_evidence_to_findings() -> None:
+    """The replay path annotates findings like GuardianReviewer.judge does."""
+    finding = Finding(
+        file="a.py",
+        line=1,
+        severity="major",
+        category="logic",
+        title="t",
+        evidence="e",
+        problem="p",
+        fix="f",
+        confidence=80,
+    )
+    recording = FinderRecording(result=ReviewResult(findings=[finding], summary="s"), diff="")
+    record = CommandEvidence(
+        ref="r",
+        kind="test",
+        argv=("pytest", "tests/test_a.py"),
+        command="pytest tests/test_a.py",
+        outcome="ran_failed",
+        exit_code=1,
+        stdout="FAILED tests/test_a.py",
+        files=("a.py",),
+    )
+    evidence = Evidence(results=(record,), status="ran_failed")
+    result = await gb._judge_recording(recording, None, evidence=evidence)  # noqa: SLF001
+    assert result.findings[0].evidence_kind == "test"
+    assert result.findings[0].confidence == 95
+    assert result.verifier_status == "ran_failed"

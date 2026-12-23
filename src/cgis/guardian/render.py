@@ -25,6 +25,18 @@ def _rank_key(finding: Finding) -> tuple[int, int]:
     return (-impact, _SEVERITY_ORDER[finding.severity])
 
 
+def _evidence_line(finding: Finding) -> str | None:
+    """One-line evidence annotation for a finding, or None for a plain finding."""
+    if finding.evidence_kind is None:
+        return None
+    detail = f"Evidence: {finding.evidence_kind}"
+    if finding.repro_command:
+        detail += f" (`{finding.repro_command}`)"
+    if finding.evidence_ref:
+        detail += f" [ref {finding.evidence_ref}]"
+    return detail
+
+
 def render_finding(finding: Finding) -> str:
     """Render one finding in the **[Category] — title** block format."""
     location = (
@@ -42,6 +54,9 @@ def render_finding(finding: Finding) -> str:
     if finding.verdict is not None:
         note = f" — {finding.skeptic_note}" if finding.skeptic_note else ""
         lines.append(f"Skeptic: {finding.verdict}{note}")
+    evidence = _evidence_line(finding)
+    if evidence is not None:
+        lines.append(evidence)
     return "\n".join(lines)
 
 
@@ -55,6 +70,9 @@ def render_inline_comment(finding: Finding, *, skeptic_model: str | None) -> str
     ]
     if finding.verdict == "confirmed" and skeptic_model:
         lines.append(f"_Verified by {skeptic_model}_")
+    evidence = _evidence_line(finding)
+    if evidence is not None:
+        lines.append(evidence)
     return "\n\n".join(lines)
 
 
@@ -67,8 +85,53 @@ def render_review_body(result: ReviewResult, *, outside: list[Finding], threshol
         ordered = sorted(outside, key=_rank_key)
         blocks = "\n\n".join(render_finding(f) for f in ordered)
         parts.append(f"### Findings outside the diff\n\n{blocks}")
-    parts.append(f"**Summary:** {result.summary}")
+    notes = _verifier_notes(result)
+    suffix = ("\n\n" + "\n".join(notes)) if notes else ""
+    parts.append(f"**Summary:** {result.summary}{suffix}")
     return "\n\n".join(parts)
+
+
+def _verifier_notes(result: ReviewResult) -> list[str]:
+    """Render the execution-verifier outcome as an explicit, non-silent note."""
+    verifier = result.verifier_status
+    if verifier in ("could_not_run", "timeout", "cancelled"):
+        detail = f": {result.verifier_note}" if result.verifier_note else ""
+        return [
+            f"_Execution verifier produced no verdict ({verifier}{detail}); this is "
+            "absence of evidence, not a verified-clean result._"
+        ]
+    if verifier == "ran_failed":
+        backed = any(
+            finding.evidence_kind in ("typecheck", "test", "repro") for finding in result.findings
+        )
+        if backed:
+            return [
+                "_Execution verifier reported a failing command; findings carry the "
+                "evidence it produced._"
+            ]
+        return [
+            "_Execution verifier reported a failing command that could not be tied to a "
+            "finding; this review is not a clean result._"
+        ]
+    if verifier == "ran_clean":
+        return ["_Execution verifier ran its scheduled commands clean._"]
+    return []
+
+
+def _clean_result_lead(result: ReviewResult) -> str:
+    """Opening sentence for an empty-findings result, qualified by the verifier."""
+    verifier = result.verifier_status
+    if verifier in ("could_not_run", "timeout", "cancelled"):
+        return (
+            "No defects found by static review; the execution verifier did not "
+            f"produce a verdict ({verifier}), so this is not a verified-clean result."
+        )
+    if verifier == "ran_failed":
+        return (
+            "No findings were reported, but the execution verifier reported a "
+            "failing command; this review is not a clean result."
+        )
+    return "LGTM — no defects found in this diff."
 
 
 def render_report(result: ReviewResult, threshold: int = 0) -> str:
@@ -101,8 +164,9 @@ def render_report(result: ReviewResult, threshold: int = 0) -> str:
             f"_Skeptic judged {result.skeptic_judged} of {result.skeptic_total} findings; "
             "the rest are single-pass._"
         )
+    notes.extend(_verifier_notes(result))
     suffix = ("\n\n" + "\n".join(notes)) if notes else ""
     if not visible:
-        return f"LGTM — no defects found in this diff.\n\n{result.summary}{suffix}"
+        return f"{_clean_result_lead(result)}\n\n{result.summary}{suffix}"
     blocks = [render_finding(f) for f in sorted(visible, key=_rank_key)]
     return "\n\n".join(blocks) + f"\n\n---\n**Summary:** {result.summary}{suffix}"

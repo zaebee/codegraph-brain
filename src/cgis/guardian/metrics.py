@@ -114,6 +114,18 @@ def _require_writable(metrics_path: Path) -> None:
         raise ValueError(_msg)
 
 
+class ReviewStatus(BaseModel, frozen=True):
+    """Structured row status for one metrics entry (#786).
+
+    Grouped so the existing public entry point stays within the parameter
+    budget while still recording both the parse outcome and the execution
+    verifier's aggregate outcome.
+    """
+
+    parse_failed: bool = False
+    verifier_status: str = "off"
+
+
 class SkepticRecord(BaseModel, frozen=True):
     """What the skeptic pass did, for one review's metrics row (#246).
 
@@ -137,7 +149,7 @@ def record_review(
     completion_tokens: int,
     findings_total: int,
     lgtm: bool,
-    parse_failed: bool = False,
+    status: ReviewStatus | None = None,
     skeptic: SkepticRecord | None = None,
     chunk_count: int | None = None,
     duration_s: float | None = None,
@@ -148,7 +160,8 @@ def record_review(
     """Append one review entry to the metrics JSONL file and return the path.
 
     Counts come from the structured ReviewResult — no text parsing.
-    Note: lgtm is False on parse_failed runs even though findings_total == 0.
+    Note: lgtm is False on parse_failed runs even though findings_total == 0;
+    `status` carries parse_failed and verifier_status together.
 
     ``effort`` is the provider's thinking effort (``provider.effort``), or None
     for providers without such a knob and for rows written before it was
@@ -156,6 +169,7 @@ def record_review(
     model at different efforts are different reviewers (#728).
     """
     skeptic = skeptic or SkepticRecord()
+    review_status = status or ReviewStatus()
     entry = {
         "timestamp": datetime.now(UTC).isoformat(),
         "pr": pr,
@@ -167,12 +181,16 @@ def record_review(
         "findings_total": findings_total,
         "findings_applied": None,
         "lgtm": lgtm,
-        "parse_failed": parse_failed,
+        "parse_failed": review_status.parse_failed,
         "skeptic_model": skeptic.model,
         "skeptic_status": skeptic.status,
         "skeptic_judged": skeptic.judged,
         "skeptic_total": skeptic.total,
         "impact_threshold": skeptic.impact_threshold,
+        # Aggregate execution-verifier outcome (#786): off/ran_clean/ran_failed/
+        # could_not_run/timeout/cancelled. A non-clean status must stay visible in
+        # metrics so a failed verifier is never read back as a clean review.
+        "verifier_status": review_status.verifier_status,
         "chunk_count": chunk_count,
         # Wall-clock of the whole LLM phase (finder + skeptic). None on entries
         # written before #275. Completed runs only — a failing review writes no

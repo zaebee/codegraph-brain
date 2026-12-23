@@ -122,3 +122,36 @@ def test_extract_json_inline_closing_fence() -> None:
     """Closing fence on the same line as the JSON must still be stripped."""
     text = '```json\n{"findings": [], "summary": "ok"}```'
     assert json.loads(extract_json(text)) == {"findings": [], "summary": "ok"}
+
+
+def test_finding_verifier_fields_default_to_none() -> None:
+    """Evidence fields are verifier-owned and absent until it annotates (#786)."""
+    f = _finding()
+    assert f.evidence_kind is None
+    assert f.repro_command is None
+    assert f.evidence_ref is None
+    annotated = f.model_copy(
+        update={
+            "evidence_kind": "test",
+            "repro_command": "pytest tests/test_a.py",
+            "evidence_ref": "abc123",
+        }
+    )
+    assert annotated.evidence_kind == "test"
+    assert annotated.repro_command == "pytest tests/test_a.py"
+    assert annotated.evidence_ref == "abc123"
+    with pytest.raises(ValidationError):
+        _finding(evidence_kind="guess")
+
+
+def test_review_result_verifier_status_defaults_off_and_round_trips() -> None:
+    """Verifier status is part of the review record and serialises cleanly."""
+    r = ReviewResult(findings=[], summary="s")
+    assert r.verifier_status == "off"
+    assert r.verifier_note is None
+    failed = ReviewResult(
+        findings=[], summary="s", verifier_status="could_not_run", verifier_note="no sandbox"
+    )
+    round_trip = ReviewResult.model_validate_json(failed.model_dump_json())
+    assert round_trip.verifier_status == "could_not_run"
+    assert round_trip.verifier_note == "no sandbox"

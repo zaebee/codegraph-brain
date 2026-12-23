@@ -3,14 +3,12 @@
 import argparse
 import asyncio
 import os
-from collections.abc import Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import structlog
 
 import cgis
 from cgis.guardian.collector import ContextCollector, parse_features
-from cgis.guardian.evidence import EVIDENCE_FLAG
 from cgis.guardian.metrics import reject_metrics_path
 from cgis.guardian.review_fingerprint import (
     compute_fingerprint,
@@ -33,12 +31,14 @@ def _append_github_output(path: str, posted_inline: bool) -> None:
         fh.write(f"posted_inline={'true' if posted_inline else 'false'}\n")
 
 
-def reviewed_root(requested: Path | None, project_root: Path, env: Mapping[str, str]) -> Path:
+def reviewed_root(requested: Path | None, project_root: Path) -> Path:
     """The checkout to review: `--repo-root`, or this repository when it is not given.
 
-    A foreign checkout is data only (#730): the evidence pass would run
-    `uv run pyrefly/ruff` inside it, which executes code and config the PR's author
-    controls while the job holds provider keys, so that combination is refused.
+    A foreign checkout is data, never trusted code (#730). `GUARDIAN_EVIDENCE`
+    is still allowed there because the execution verifier (#786) runs only
+    inside `sandbox.py`'s proven namespace sandbox with a disposable copy, no
+    credentials and no host home; when isolation cannot be proven the verifier
+    returns `could_not_run` and the review proceeds without execution evidence.
     """
     this_repository = project_root.resolve()
     if requested is None:
@@ -46,12 +46,6 @@ def reviewed_root(requested: Path | None, project_root: Path, env: Mapping[str, 
     root = requested.resolve()
     if not root.is_dir():
         _msg = f"--repo-root is not a directory: {requested}"
-        raise ValueError(_msg)
-    if root != this_repository and (env.get(EVIDENCE_FLAG) or "").strip() == "1":
-        _msg = (
-            f"{EVIDENCE_FLAG}=1 runs the reviewed checkout's own toolchain, and {requested} "
-            f"is not this repository; unset it for a --repo-root review (#730)."
-        )
         raise ValueError(_msg)
     return root
 
@@ -124,7 +118,8 @@ async def main() -> None:
         default=None,
         help=(
             "The checkout to review (default: this repository). guardian.yml passes the PR "
-            "checkout here, so the PR is read and parsed but none of its code runs (#730)."
+            "checkout here. Its code runs only inside the execution verifier's proven "
+            "sandbox when GUARDIAN_EVIDENCE=1; otherwise it is reviewed as data (#730)."
         ),
     )
     parser.add_argument(
@@ -152,7 +147,7 @@ async def main() -> None:
         raise ValueError(_msg)
 
     project_root = Path(__file__).parent.parent.absolute()
-    repo_root = reviewed_root(args.repo_root, project_root, os.environ)
+    repo_root = reviewed_root(args.repo_root, project_root)
     source_root = relative_source_root(args.source_root)
 
     provider, model = build_provider(os.environ)
@@ -174,6 +169,7 @@ async def main() -> None:
         base_branch=args.base_branch,
         source_root=source_root,
         features=features,
+        toolchain_root=project_root,
     )
     log.info("Running guardian review...", model=model)
     report, posted_inline = await run_guardian(

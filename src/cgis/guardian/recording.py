@@ -68,7 +68,16 @@ def load_finder_recording(path: Path) -> FinderRecording:
     source = _validated_recording_path(path, must_exist=True)
     recording = FinderRecording.model_validate_json(source.read_text(encoding="utf-8"))
     findings = [
-        f.model_copy(update={"verdict": None, "skeptic_note": None, "impact_score": None})
+        f.model_copy(
+            update={
+                "verdict": None,
+                "skeptic_note": None,
+                "impact_score": None,
+                "evidence_kind": None,
+                "repro_command": None,
+                "evidence_ref": None,
+            }
+        )
         for f in recording.result.findings
     ]
     clean = recording.result.model_copy(
@@ -77,6 +86,8 @@ def load_finder_recording(path: Path) -> FinderRecording:
             "skeptic_status": "off",
             "skeptic_judged": 0,
             "skeptic_total": 0,
+            "verifier_status": "off",
+            "verifier_note": None,
         }
     )
     return recording.model_copy(update={"result": clean})

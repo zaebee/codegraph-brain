@@ -10,13 +10,16 @@ import pytest
 from guardian_stubs import FINDING_JSON, StubProvider
 from pydantic import BaseModel, ValidationError
 
+from cgis.guardian import core
 from cgis.guardian.collector import ContextCollector
 from cgis.guardian.core import GuardianReviewer, finder_pass
+from cgis.guardian.evidence import Evidence
 from cgis.guardian.findings import ReviewResult
 from cgis.guardian.prompts import PromptBuilder
 from cgis.guardian.providers.base import BaseProvider, ProviderUsage
 from cgis.guardian.providers.gemini import GeminiProvider
 from cgis.guardian.providers.mistral import MistralProvider
+from cgis.guardian.render import render_report
 from cgis.guardian.skeptic import visible_findings
 
 _VALID_JSON = '{"findings": [], "summary": "all good"}'
@@ -783,3 +786,46 @@ async def test_skeptic_failure_degrades_to_single_pass(tmp_path: Path) -> None:
     assert result.skeptic_status == "failed"
     assert result.skeptic_judged == 0
     assert result.findings[0].verdict is None
+
+
+@pytest.mark.asyncio
+async def test_finder_cannot_smuggle_verifier_fields(tmp_path: Path) -> None:
+    """The model's own evidence_kind/repro_command are reset; only the verifier sets them."""
+    crafted = (
+        '{"findings": [{"file": "a.py", "line": 1, "severity": "critical",'
+        ' "category": "logic", "title": "t", "evidence": "e", "problem": "p",'
+        ' "fix": "f", "confidence": 90, "evidence_kind": "repro",'
+        ' "repro_command": "rm -rf /", "evidence_ref": "fake"}], "summary": "s",'
+        ' "verifier_status": "ran_clean", "verifier_note": "fabricated"}'
+    )
+    collector = ContextCollector(project_root=tmp_path)
+    reviewer = GuardianReviewer(provider=_SequenceProvider([crafted]), context_collector=collector)
+    with patch.object(collector, "collect_all", return_value={"diff": "d"}):
+        result = await reviewer.run_review()
+    assert result.findings[0].evidence_kind is None
+    assert result.findings[0].repro_command is None
+    assert result.findings[0].evidence_ref is None
+    assert result.verifier_status == "off"
+    assert result.verifier_note is None
+
+
+@pytest.mark.asyncio
+async def test_verifier_status_is_set_even_without_skeptic_or_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed verifier cannot leave an empty review looking like a clean LGTM."""
+
+    async def fake_evidence(_collector: object, _env: object) -> Evidence:
+        return Evidence(status="could_not_run", reason="isolation not proven")
+
+    monkeypatch.setattr(core, "evidence_for_context", fake_evidence)
+    collector = ContextCollector(project_root=tmp_path)
+    reviewer = GuardianReviewer(
+        provider=_SequenceProvider(['{"findings": [], "summary": "nothing static"}']),
+        context_collector=collector,
+    )
+    with patch.object(collector, "collect_all", return_value={"diff": "d"}):
+        result = await reviewer.run_review()
+    assert result.verifier_status == "could_not_run"
+    assert result.verifier_note == "isolation not proven"
+    assert "LGTM" not in render_report(result)

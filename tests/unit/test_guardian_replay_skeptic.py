@@ -258,6 +258,19 @@ class TestReplayOrchestration:
             await replay(path, "HEAD", REPO_ROOT, {})
 
     @pytest.mark.asyncio
+    async def test_no_verdict_evidence_refuses_instead_of_repeating_the_control(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A could_not_run/timeout Evidence is absence, not a treatment verdict."""
+        path = _recording(tmp_path, ["confirmed"])
+        self._wire(
+            monkeypatch,
+            evidence=Evidence(status="could_not_run", reason="isolation not proven"),
+        )
+        with pytest.raises(NoEvidenceError, match="No evidence verdict"):
+            await replay(path, "HEAD", REPO_ROOT, {})
+
+    @pytest.mark.asyncio
     async def test_a_recording_whose_findings_and_verdicts_disagree_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

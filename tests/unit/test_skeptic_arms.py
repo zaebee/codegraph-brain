@@ -6,15 +6,19 @@ skeptic each arm builds, that neither arm can inherit the other's model, and
 that a same/cross classification is derived from the finder rather than assumed.
 """
 
+import contextlib
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from guardian_stubs import StubProvider
 
 from cgis.guardian.bench import load_ground_truth
+from cgis.guardian.evidence import Evidence
 from cgis.guardian.providers.base import ProviderUsage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
@@ -757,3 +761,29 @@ async def test_the_misdirected_variant_is_asked_for_and_recorded(tmp_path: Path)
     assert row["verdicts"][0]["verdict"] == "misdirected"
     assert row["refuted"] == 0
     assert row["uncertain"] == 1  # kept, as an uncertain finding is
+
+
+def test_evidence_for_pr_treats_no_verdict_as_no_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """collect_evidence always returns Evidence; a no-verdict one is normalised to None."""
+
+    @contextlib.contextmanager
+    def _worktree(*_args: object, **_kwargs: object) -> Iterator[Path]:
+        yield tmp_path
+
+    monkeypatch.setattr(skeptic_arms, "worktree_at", _worktree)
+    monkeypatch.setattr(skeptic_arms, "changed_files", lambda _diff: ("a.py",))
+    monkeypatch.setattr(
+        skeptic_arms,
+        "collect_evidence",
+        lambda *_args, **_kwargs: Evidence(status="could_not_run", reason="no verdict"),
+    )
+    truth = SimpleNamespace(head="HEAD")
+    assert skeptic_arms.evidence_for_pr(truth, "", tmp_path) is None  # type: ignore[arg-type]
+    monkeypatch.setattr(
+        skeptic_arms,
+        "collect_evidence",
+        lambda *_args, **_kwargs: Evidence(commands=("run_ran_clean",), output="ok"),
+    )
+    assert skeptic_arms.evidence_for_pr(truth, "", tmp_path) is not None  # type: ignore[arg-type]

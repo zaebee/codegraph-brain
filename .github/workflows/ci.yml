@@ -63,6 +63,15 @@ jobs:
         # take `--baseline .github/pyrefly-baseline.json`.
         run: uv run --frozen pyrefly check --baseline .github/pyrefly-baseline.json
 
+      - name: Allow unprivileged user namespaces for sandbox tests
+        # tests/unit/test_guardian_sandbox.py skips only when the kernel refuses
+        # unprivileged user namespaces. Ubuntu 24.04 restricts them through an
+        # AppArmor sysctl; turning it off lets the real isolation tests execute
+        # instead of silently skipping. `|| true` keeps older runners working.
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+
       - name: Pytest
         # xml alongside term-missing: the console form is for a human reading the
         # log, the XML is the only form SonarCloud can import.

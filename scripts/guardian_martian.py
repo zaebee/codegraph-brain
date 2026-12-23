@@ -386,6 +386,7 @@ async def review_one(
         db_path=db if had_graph else None,
         source_root=SOURCE_ROOT,
         features=features,
+        toolchain_root=REPO_ROOT,
     )
     started = time.monotonic()
     routed = await run_review_routed(

@@ -27,7 +27,7 @@ import structlog
 
 from cgis.guardian.collector import ContextCollector
 from cgis.guardian.core import finder_pass
-from cgis.guardian.evidence import evidence_for
+from cgis.guardian.evidence import apply_evidence, evidence_for_context
 from cgis.guardian.findings import Finding, ReviewResult, dedup_findings
 from cgis.guardian.prompts import AXIS_GROUPS, PER_AXIS_GROUPS
 from cgis.guardian.providers.base import BaseProvider
@@ -95,10 +95,14 @@ async def run_axis_review(
         summaries.append(f"- [{axis}]: {result.summary}")
 
     if failed == len(axes):
-        return ReviewResult(
-            findings=[],
-            summary="Every axis pass failed; no review produced.",
-            parse_failed=True,
+        evidence = await evidence_for_context(collector, os.environ)
+        return apply_evidence(
+            ReviewResult(
+                findings=[],
+                summary="Every axis pass failed; no review produced.",
+                parse_failed=True,
+            ),
+            evidence,
         )
 
     merged = ReviewResult(
@@ -113,20 +117,21 @@ async def run_axis_review(
         after_dedup=len(merged.findings),
     )
 
+    evidence = await evidence_for_context(collector, os.environ)
     if skeptic_provider is None or not merged.findings:
-        return merged
+        return apply_evidence(merged, evidence)
 
     judgements = await judge_all(
         skeptic_provider,
         merged.findings,
         context.get("diff", ""),
         concurrency,
-        evidence=await evidence_for(collector.source, os.environ),
+        evidence=evidence,
     )
     judged = sum(1 for j in judgements if j is not None)
     if judged == 0:
         log.warning("Every skeptic judgement failed; returning unverified findings.")
-    return merged.model_copy(
+    result = merged.model_copy(
         update={
             "findings": apply_judgements(merged.findings, judgements),
             "skeptic_status": skeptic_status_for(judged, len(judgements)),
@@ -134,3 +139,4 @@ async def run_axis_review(
             "skeptic_total": len(judgements),
         }
     )
+    return apply_evidence(result, evidence)

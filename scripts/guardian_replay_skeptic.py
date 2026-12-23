@@ -240,12 +240,14 @@ async def replay(
         # promises a coroutine, and two minutes of a frozen loop is not something
         # a caller should have to read the body to discover.
         evidence = await asyncio.to_thread(_evidence_at, ref, repo_root, recording.diff)
-        if evidence is None:
+        if evidence is None or not evidence.has_verdict():
+            status = evidence.effective_status() if evidence is not None else "none"
+            reason = evidence.reason if evidence is not None and evidence.reason else status
             _msg = (
-                f"No evidence could be collected at {ref}. Judging without it is the control "
-                f"arm, which --control runs on purpose; reaching it by accident and reporting "
-                f"it as the treatment would make this experiment conclude that evidence "
-                f"changes nothing."
+                f"No evidence verdict could be collected at {ref} ({reason}). Judging without "
+                f"it is the control arm, which --control runs on purpose; reaching it by "
+                f"accident and reporting it as the treatment would make this experiment "
+                f"conclude that evidence changes nothing."
             )
             raise NoEvidenceError(_msg)
     judgements = await judge_all(skeptic_from(env), findings, recording.diff, evidence=evidence)
@@ -305,7 +307,7 @@ def _evidence_at(ref: str, repo_root: Path, diff: str) -> Evidence | None:
     tree, and nothing afterwards needs it.
     """
     with worktree_at(ref, repo_root) as tree:
-        return collect_evidence(tree, changed_files(diff))
+        return collect_evidence(tree, changed_files(diff), toolchain_root=repo_root)
 
 
 def skeptic_from(env: Mapping[str, str]) -> BaseProvider:

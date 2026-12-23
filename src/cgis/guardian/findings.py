@@ -12,6 +12,13 @@ Severity = Literal["critical", "major", "minor"]
 # bench matching compares file and line range, never category.
 Category = Literal["logic", "contract", "tests", "types", "ontology", "security"]
 Verdict = Literal["confirmed", "refuted", "uncertain"]
+#: What settled a finding (#786). "static" is reasoning over the diff alone; the
+#: rest name the verifier stage whose allowlisted command produced the evidence.
+EvidenceKind = Literal["static", "typecheck", "test", "repro"]
+#: Aggregate execution-verifier outcome. `could_not_run`, `timeout` and
+#: `cancelled` are absence of evidence, never a clean result: only `ran_clean`
+#: means every scheduled command ran and exited zero.
+VerifierStatus = Literal["off", "ran_clean", "ran_failed", "could_not_run", "timeout", "cancelled"]
 
 
 class Finding(BaseModel, frozen=True):
@@ -36,6 +43,12 @@ class Finding(BaseModel, frozen=True):
     # Orthogonal to `verdict`: a finding can be true (confirmed) and worthless
     # (score 1), which one enum value cannot express.
     impact_score: int | None = Field(default=None, ge=0, le=10)
+    # Verifier-owned fields (#786). The finder is told not to fill them and the
+    # finder/recording loaders reset them: only the sandboxed execution verifier
+    # may claim an execution-backed evidence kind or name a command that ran.
+    evidence_kind: EvidenceKind | None = None
+    repro_command: str | None = None
+    evidence_ref: str | None = None
 
 
 class ReviewResult(BaseModel, frozen=True):
@@ -51,6 +64,11 @@ class ReviewResult(BaseModel, frozen=True):
     skeptic_status: Literal["off", "ok", "partial", "failed"] = "off"
     skeptic_judged: int = 0
     skeptic_total: int = 0
+    # Execution-verifier outcome (#786). "off" means the optional stage was
+    # disabled; any other value is surfaced in the report so a verifier that
+    # could not run is never rendered as a clean verdict.
+    verifier_status: VerifierStatus = "off"
+    verifier_note: str | None = None
 
 
 def extract_json(text: str) -> str:
